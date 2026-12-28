@@ -486,7 +486,7 @@ export function DelegasiFormEditor({
         </div>
 
         {/* Picker Cepat Master Data Jatah Cuti */}
-        <div className="relative" ref={pickerContainerRef}>
+        <div className="hidden relative" ref={pickerContainerRef}>
           <label className="block text-xs font-semibold text-slate-700 mb-1">
             Pilih Pegawai dari Master Data Jatah Cuti
           </label>
@@ -574,7 +574,7 @@ export function DelegasiFormEditor({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div>
+          <div className="sm:col-span-2">
             <label
               htmlFor="delegasi-pemberi-nama"
               className="block text-xs font-semibold text-slate-700 mb-1"
@@ -669,23 +669,6 @@ export function DelegasiFormEditor({
               className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-700"
             />
           </div>
-
-          <div>
-            <label
-              htmlFor="delegasi-pemberi-nip"
-              className="block text-xs font-semibold text-slate-700 mb-1"
-            >
-              NIP
-            </label>
-            <input
-              id="delegasi-pemberi-nip"
-              type="text"
-              value={data.pemberiNip}
-              onChange={(e) => onUpdateData({ pemberiNip: e.target.value })}
-              placeholder="Nomor Induk Pegawai..."
-              className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-700"
-            />
-          </div>
         </div>
       </section>
 
@@ -704,7 +687,7 @@ export function DelegasiFormEditor({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          <div>
+          <div className="sm:col-span-2">
             <label
               htmlFor="delegasi-penerima-nama"
               className="block text-xs font-semibold text-slate-700 mb-1"
@@ -797,23 +780,6 @@ export function DelegasiFormEditor({
               }
               placeholder="Contoh: Pagi / Siang / Malam"
               className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-700"
-            />
-          </div>
-
-          <div>
-            <label
-              htmlFor="delegasi-penerima-nip"
-              className="block text-xs font-semibold text-slate-700 mb-1"
-            >
-              NIP
-            </label>
-            <input
-              id="delegasi-penerima-nip"
-              type="text"
-              value={data.penerimaNip}
-              onChange={(e) => onUpdateData({ penerimaNip: e.target.value })}
-              placeholder="Nomor Induk Pegawai..."
-              className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-700"
             />
           </div>
         </div>
@@ -1094,6 +1060,25 @@ export function DelegasiFormEditor({
               className="w-full px-3 py-2 text-sm text-slate-900 bg-white border border-slate-300 rounded-lg font-mono tabular-nums focus:outline-none focus:ring-2 focus:ring-emerald-600/25 focus:border-emerald-700"
             />
           </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 bg-slate-50/40 p-3.5">
+          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            Tanda Tangan Kepala Instalasi Farmasi
+          </label>
+          <SignaturePad
+            strokes={data.mengetahuiStrokes}
+            rowIndex={4}
+            onChange={(strokes, signatureDataUrl) =>
+              onUpdateData({
+                mengetahuiStrokes: strokes,
+                mengetahuiSignatureDataUrl: signatureDataUrl,
+              })
+            }
+          />
+          <p className="text-[11px] text-slate-500 mt-1.5">
+            Bubuhkan tanda tangan langsung di sini, atau kosongkan untuk tanda tangan basah setelah dicetak.
+          </p>
         </div>
       </section>
 

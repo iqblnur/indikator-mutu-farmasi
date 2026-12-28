@@ -1,7 +1,6 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
-  BscFormData,
   DelegasiCutiData,
   DocumentMeta,
   FindingPhoto,
@@ -17,7 +16,6 @@ import {
   SupervisiAspectItem,
   SupervisiFormData,
   SupervisiMode,
-  SuhuFormData,
 } from '../types/form';
 import { DelegasiRekapRecord } from '../data/leaveMasterData';
 import { RKK_OPTION_DEFINITIONS, RKK_SECTIONS } from '../data/rkkQuestions';
@@ -27,15 +25,6 @@ import {
   getSupervisiUnitFieldLabel,
 } from '../data/supervisiQuestions';
 import {
-  BSC_DAYS,
-  BSC_PRESSURE_BANDS,
-  BSC_SHIFT_META,
-  BSC_SHIFTS,
-  getBscPressureYPct,
-  isBscPressureOutOfRange,
-  loadBscKopLogos,
-} from '../data/bscData';
-import {
   createEmptyKunciDayRecord,
   getIndonesianWeekdayName,
   getKunciWeekChunks,
@@ -43,16 +32,6 @@ import {
   KUNCI_HANDOVERS,
   KUNCI_SHIFT_SCHEDULE_LINE,
 } from '../data/kunciData';
-import {
-  isHumidityOutOfRange,
-  isTempOutOfRange,
-  loadRsbaLogoDataUrl,
-  parseNumericValue,
-  SUHU_DAYS,
-  SUHU_HUMIDITY_ROWS,
-  SUHU_SHIFTS,
-  SUHU_TEMP_ROWS,
-} from '../data/suhuData';
 import { formatIndonesianDate, getTodayIsoDate } from './dateFormat';
 
 const KOP_IMAGE_SRC = '/assets/aistudio/KOP_BAYU_ASIH.PDF_7f8b2939.png';
@@ -1594,7 +1573,8 @@ function renderSingleDelegasiCopyPdf(
     name: string,
     nip: string,
     nipPrefix: string,
-    targetNameSize: number = fontSize
+    targetNameSize: number = fontSize,
+    showNip: boolean = true
   ) => {
     const leftEdge = cx - sigBoxWidth / 2;
     const rightEdge = cx + sigBoxWidth / 2;
@@ -1622,19 +1602,21 @@ function renderSingleDelegasiCopyPdf(
       doc.text(name.trim(), cx, y - 0.2, { align: 'center' });
     }
 
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(compact ? 7.5 : 9.5);
-    doc.text(nipPrefix, leftEdge, y + (compact ? 4 : 5.5));
-    const prefixW = doc.getTextWidth(nipPrefix) + 1;
-    if (nip.trim()) {
-      doc.text(nip.trim(), leftEdge + prefixW, y + (compact ? 4 : 5.5));
+    if (showNip) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(compact ? 7.5 : 9.5);
+      doc.text(nipPrefix, leftEdge, y + (compact ? 4 : 5.5));
+      const prefixW = doc.getTextWidth(nipPrefix) + 1;
+      if (nip.trim()) {
+        doc.text(nip.trim(), leftEdge + prefixW, y + (compact ? 4 : 5.5));
+      }
+      doc.line(
+        leftEdge + prefixW,
+        y + (compact ? 4.7 : 6.4),
+        rightEdge,
+        y + (compact ? 4.7 : 6.4)
+      );
     }
-    doc.line(
-      leftEdge + prefixW,
-      y + (compact ? 4.7 : 6.4),
-      rightEdge,
-      y + (compact ? 4.7 : 6.4)
-    );
   };
 
   drawBracketSignature(
@@ -1643,7 +1625,8 @@ function renderSingleDelegasiCopyPdf(
     data.penerimaNama,
     data.penerimaNip,
     'NIP :',
-    14
+    14,
+    false
   );
   drawBracketSignature(
     rightCenterX,
@@ -1651,7 +1634,8 @@ function renderSingleDelegasiCopyPdf(
     data.pemberiNama,
     data.pemberiNip,
     'NIP:',
-    14
+    14,
+    false
   );
 
   // 9. Bagian Bawah: CUTI / SISA CUTI + Tabel Paraf Hirarki (Kiri) & Mengetahui (Kanan)
@@ -1671,13 +1655,27 @@ function renderSingleDelegasiCopyPdf(
     { align: 'center' }
   );
 
+  if (data.mengetahuiSignatureDataUrl) {
+    const sigW = compact ? 24 : 34;
+    const sigH = sigW / (600 / 240);
+    doc.addImage(
+      data.mengetahuiSignatureDataUrl,
+      'PNG',
+      rightCenterX - sigW / 2,
+      bottomTopY + (compact ? 12.2 : 17.5),
+      sigW,
+      sigH
+    );
+  }
+
   drawBracketSignature(
     rightCenterX,
     bottomTopY + (compact ? 25.5 : 35),
     data.mengetahuiNama,
     data.mengetahuiNip,
     'NIP :',
-    11
+    11,
+    true
   );
 
   // Kiri Bawah 1: Kotak CUTI & SISA CUTI
@@ -2350,766 +2348,6 @@ export async function exportSupervisiFormToPdf(
   );
 
   const filename = buildSupervisiPdfFilename(data, mode);
-  doc.save(filename);
-  return filename;
-}
-
-export function buildSuhuPdfFilename(data: SuhuFormData): string {
-  const unitPart = sanitizeFilenamePart(data.namaRuangan);
-  const bulanPart = sanitizeFilenamePart(data.bulan);
-  const tahunPart = sanitizeFilenamePart(data.tahun);
-  const period = [bulanPart, tahunPart].filter(Boolean).join('_');
-  const parts = ['PEMANTAUAN_SUHU', unitPart, period].filter(Boolean);
-  return `${parts.join('_')}.pdf`;
-}
-
-export async function exportSuhuFormToPdf(data: SuhuFormData): Promise<string> {
-  const doc = new jsPDF({
-    orientation: 'landscape',
-    unit: 'mm',
-    format: 'a4',
-  });
-
-  const pageWidth = 297;
-  const marginX = 7.5;
-  const contentWidth = pageWidth - marginX * 2; // 282mm
-
-  // 1. Header: Logo RSBA + RSUD " BAYU ASIH " + Judul
-  const logo = await loadRsbaLogoDataUrl();
-  const topY = 5.5;
-  let textStartX = marginX + 14;
-  if (logo && logo.width > 0 && logo.height > 0) {
-    const logoH = 11.5;
-    const logoW = (logoH * logo.width) / logo.height;
-    doc.addImage(logo.dataUrl, 'PNG', marginX + 1, topY, logoW, logoH);
-    textStartX = marginX + logoW + 3;
-  }
-
-  const rsbaCenterX = textStartX + 34;
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(8.2);
-  doc.text('RSUD " BAYU ASIH "', rsbaCenterX, topY + 3.2, { align: 'center' });
-  doc.setFontSize(6.5);
-  doc.text(
-    'Jl. Veteran No.39 Telp. (0264) 200100-202215 Fax. 202215',
-    rsbaCenterX,
-    topY + 6.6,
-    { align: 'center' }
-  );
-  doc.setFontSize(7);
-  doc.text('PURWAKARTA 41115', rsbaCenterX, topY + 10.0, { align: 'center' });
-
-  const titleCenterX = marginX + contentWidth * 0.62;
-  if (data.namaRuangan.trim()) {
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(51, 65, 85);
-    doc.text(
-      `UNIT / RUANGAN : ${data.namaRuangan.trim().toUpperCase()}`,
-      pageWidth - marginX,
-      topY + 4.2,
-      { align: 'right' }
-    );
-  }
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(9.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text(
-    'CHECK LIST TEMPERATUR RUANGAN DAN KELEMBABAN',
-    titleCenterX,
-    topY + 10.5,
-    { align: 'center' }
-  );
-
-  // 2. Grid 94 Kolom
-  const gridStartY = 19;
-  const labelW = 12.5;
-  const dataW = contentWidth - labelW;
-  const colW = dataW / 93;
-  const dayW = colW * 3;
-
-  const tanggalH = 4.0;
-  const psmH = 3.5;
-  const subHeadH = 3.7;
-  const tempRowH = 3.2; // 23 * 3.2 = 73.6mm
-  const humRowH = 3.2; // 15 * 3.2 = 48.0mm
-  const iniRowH = 5.2;
-  const parafRowH = 5.2;
-
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.18);
-
-  // Header Tanggal & 1..31 + P S M
-  doc.setFillColor(255, 255, 255);
-  doc.rect(marginX, gridStartY, labelW, tanggalH + psmH);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
-  doc.setTextColor(15, 23, 42);
-  doc.text('Tanggal', marginX + labelW / 2, gridStartY + (tanggalH + psmH) / 2 + 1, {
-    align: 'center',
-  });
-
-  SUHU_DAYS.forEach((day, dayIdx) => {
-    const dx = marginX + labelW + dayIdx * dayW;
-    doc.rect(dx, gridStartY, dayW, tanggalH);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(6.2);
-    doc.text(String(day), dx + dayW / 2, gridStartY + 2.8, { align: 'center' });
-
-    SUHU_SHIFTS.forEach((shift, shiftIdx) => {
-      const sx = dx + shiftIdx * colW;
-      doc.rect(sx, gridStartY + tanggalH, colW, psmH);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(5.2);
-      doc.text(shift, sx + colW / 2, gridStartY + tanggalH + 2.5, {
-        align: 'center',
-      });
-    });
-  });
-
-  // Sub-header °C | TEMPERATUR RUANGAN
-  let curY = gridStartY + tanggalH + psmH;
-  doc.rect(marginX, curY, labelW, subHeadH);
-  doc.rect(marginX + labelW, curY, dataW, subHeadH);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.text('°C', marginX + labelW / 2, curY + 2.7, { align: 'center' });
-  doc.text('TEMPERATUR RUANGAN', marginX + labelW + 1.5, curY + 2.7);
-  curY += subHeadH;
-
-  // Baris Temperatur 36..14
-  const tempGridTopY = curY;
-  SUHU_TEMP_ROWS.forEach((temp, rIdx) => {
-    const ry = tempGridTopY + rIdx * tempRowH;
-    const gray = isTempOutOfRange(temp);
-    if (gray) {
-      doc.setFillColor(191, 191, 191);
-      doc.rect(marginX, ry, contentWidth, tempRowH, 'FD');
-    } else {
-      doc.rect(marginX, ry, labelW, tempRowH);
-    }
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.2);
-    doc.setTextColor(15, 23, 42);
-    doc.text(String(temp), marginX + labelW / 2, ry + 2.35, {
-      align: 'center',
-    });
-
-    for (let c = 0; c < 93; c++) {
-      doc.rect(marginX + labelW + c * colW, ry, colW, tempRowH);
-    }
-  });
-  curY = tempGridTopY + SUHU_TEMP_ROWS.length * tempRowH;
-
-  // Sub-header % | KELEMBABAN RUANGAN
-  doc.rect(marginX, curY, labelW, subHeadH);
-  doc.rect(marginX + labelW, curY, dataW, subHeadH);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.8);
-  doc.text('%', marginX + labelW / 2, curY + 2.7, { align: 'center' });
-  doc.text('KELEMBABAN RUANGAN', marginX + labelW + 1.5, curY + 2.7);
-  curY += subHeadH;
-
-  // Baris Kelembaban 90..20
-  const humGridTopY = curY;
-  SUHU_HUMIDITY_ROWS.forEach((hum, rIdx) => {
-    const ry = humGridTopY + rIdx * humRowH;
-    const gray = isHumidityOutOfRange(hum);
-    if (gray) {
-      doc.setFillColor(191, 191, 191);
-      doc.rect(marginX, ry, contentWidth, humRowH, 'FD');
-    } else {
-      doc.rect(marginX, ry, labelW, humRowH);
-    }
-
-    doc.setFont('helvetica', 'normal');
-    doc.setFontSize(6.2);
-    doc.setTextColor(15, 23, 42);
-    doc.text(String(hum), marginX + labelW / 2, ry + 2.35, {
-      align: 'center',
-    });
-
-    for (let c = 0; c < 93; c++) {
-      doc.rect(marginX + labelW + c * colW, ry, colW, humRowH);
-    }
-  });
-  curY = humGridTopY + SUHU_HUMIDITY_ROWS.length * humRowH;
-
-  // Baris Inisial & Paraf
-  const iniTopY = curY;
-  const parafTopY = iniTopY + iniRowH;
-  doc.rect(marginX, iniTopY, labelW, iniRowH);
-  doc.rect(marginX, parafTopY, labelW, parafRowH);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.4);
-  doc.setTextColor(15, 23, 42);
-  doc.text('Inisial', marginX + labelW / 2, iniTopY + 3.4, { align: 'center' });
-  doc.text('Paraf', marginX + labelW / 2, parafTopY + 3.4, { align: 'center' });
-
-  const tempPoints: { cx: number; cy: number; outOfRange: boolean }[] = [];
-  const humPoints: { cx: number; cy: number; outOfRange: boolean }[] = [];
-
-  SUHU_DAYS.forEach((day, dayIdx) => {
-    const rec = data.entries[String(day)];
-    SUHU_SHIFTS.forEach((shift, shiftIdx) => {
-      const colIdx = dayIdx * 3 + shiftIdx;
-      const sx = marginX + labelW + colIdx * colW;
-      const cx = sx + colW / 2;
-
-      doc.rect(sx, iniTopY, colW, iniRowH);
-      doc.rect(sx, parafTopY, colW, parafRowH);
-
-      const entry = rec?.[shift];
-      if (!entry) return;
-
-      if (entry.inisial.trim()) {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(4.4);
-        doc.setTextColor(15, 23, 42);
-        doc.text(entry.inisial.trim().slice(0, 4), cx, iniTopY + 3.4, {
-          align: 'center',
-        });
-      }
-
-      if (entry.paraf.trim()) {
-        const parafTxt = entry.paraf.trim();
-        if (parafTxt === '✓' || parafTxt === '✔') {
-          doc.setDrawColor(15, 23, 42);
-          doc.setLineWidth(0.28);
-          const py = parafTopY + iniRowH / 2 + 0.3;
-          doc.line(cx - 0.7, py, cx - 0.2, py + 0.65);
-          doc.line(cx - 0.2, py + 0.65, cx + 0.85, py - 0.75);
-          doc.setLineWidth(0.18);
-        } else {
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(4.4);
-          doc.setTextColor(15, 23, 42);
-          doc.text(parafTxt.slice(0, 4), cx, parafTopY + 3.4, {
-            align: 'center',
-          });
-        }
-      }
-
-      const parsedTemp = parseNumericValue(entry.temp);
-      if (parsedTemp !== null) {
-        const clamped = Math.min(36, Math.max(14, parsedTemp));
-        const rowFloat = 36 - clamped;
-        const cy = tempGridTopY + (rowFloat + 0.5) * tempRowH;
-        tempPoints.push({ cx, cy, outOfRange: isTempOutOfRange(parsedTemp) });
-      }
-
-      const parsedHum = parseNumericValue(entry.humidity);
-      if (parsedHum !== null) {
-        const clamped = Math.min(90, Math.max(20, parsedHum));
-        const rowFloat = (90 - clamped) / 5;
-        const cy = humGridTopY + (rowFloat + 0.5) * humRowH;
-        humPoints.push({
-          cx,
-          cy,
-          outOfRange: isHumidityOutOfRange(parsedHum),
-        });
-      }
-    });
-  });
-
-  // Garis penghubung opsional
-  if (data.connectDots) {
-    doc.setDrawColor(15, 23, 42);
-    doc.setLineWidth(0.42);
-    for (let i = 1; i < tempPoints.length; i++) {
-      doc.line(
-        tempPoints[i - 1].cx,
-        tempPoints[i - 1].cy,
-        tempPoints[i].cx,
-        tempPoints[i].cy
-      );
-    }
-    for (let i = 1; i < humPoints.length; i++) {
-      doc.line(
-        humPoints[i - 1].cx,
-        humPoints[i - 1].cy,
-        humPoints[i].cx,
-        humPoints[i].cy
-      );
-    }
-  }
-
-  // Penanda Titik ●
-  for (const pt of [...tempPoints, ...humPoints]) {
-    if (pt.outOfRange) {
-      doc.setFillColor(185, 28, 28);
-    } else {
-      doc.setFillColor(15, 23, 42);
-    }
-    doc.circle(pt.cx, pt.cy, 0.95, 'F');
-  }
-
-  // 3. Footer: BULAN, TAHUN, PENANGGUNG JAWAB, CATATAN
-  const footerY = parafTopY + parafRowH + 4.5;
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.22);
-  doc.setTextColor(15, 23, 42);
-
-  // Kiri: Bulan & Tahun
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.text('BULAN', marginX, footerY);
-  doc.text(':', marginX + 14, footerY);
-  doc.line(marginX + 17, footerY + 0.8, marginX + 62, footerY + 0.8);
-  if (data.bulan.trim()) {
-    doc.text(data.bulan.trim().toUpperCase(), marginX + 18, footerY);
-  }
-
-  doc.text('TAHUN', marginX, footerY + 5);
-  doc.text(':', marginX + 14, footerY + 5);
-  doc.line(marginX + 17, footerY + 5.8, marginX + 62, footerY + 5.8);
-  if (data.tahun.trim()) {
-    doc.text(data.tahun.trim(), marginX + 18, footerY + 5);
-  }
-
-  // Penanggung Jawab
-  const pjCenterX = marginX + 31;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.text('PENANGGUNG JAWAB', pjCenterX, footerY + 12, { align: 'center' });
-
-  if (data.penanggungJawabSignatureDataUrl) {
-    const sigW = 24;
-    const sigH = sigW / (600 / 240);
-    doc.addImage(
-      data.penanggungJawabSignatureDataUrl,
-      'PNG',
-      pjCenterX - sigW / 2,
-      footerY + 13.5,
-      sigW,
-      sigH
-    );
-  }
-
-  const pjNameY = footerY + 26.5;
-  const pjName = data.penanggungJawab.trim();
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  doc.text('(', pjCenterX - 24, pjNameY);
-  doc.text(')', pjCenterX + 24, pjNameY);
-  doc.line(pjCenterX - 22, pjNameY + 0.7, pjCenterX + 22, pjNameY + 0.7);
-  if (pjName) {
-    doc.setFont('helvetica', 'bold');
-    doc.text(pjName, pjCenterX, pjNameY, { align: 'center' });
-  }
-
-  // Kanan: CATATAN + 4 garis horizontal
-  const catLabelX = marginX + 76;
-  const catColonX = catLabelX + 19;
-  const catLineStartX = catColonX + 4;
-  const catLineEndX = pageWidth - marginX;
-  const maxCatTextW = catLineEndX - catLineStartX - 2;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.text('CATATAN', catLabelX, footerY);
-  doc.text(':', catColonX, footerY);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  const noteLines: string[] = [];
-  for (const para of (data.catatan || '').split(/\r?\n/)) {
-    const trimmed = para.trim();
-    if (!trimmed) {
-      noteLines.push('');
-    } else {
-      const wrapped = doc.splitTextToSize(trimmed, maxCatTextW) as string[];
-      noteLines.push(...wrapped);
-    }
-  }
-  for (let i = 0; i < 4; i++) {
-    const ly = footerY + i * 5.2;
-    doc.line(catLineStartX, ly + 0.8, catLineEndX, ly + 0.8);
-    if (noteLines[i]?.trim()) {
-      doc.text(noteLines[i].trim(), catLineStartX + 1, ly);
-    }
-  }
-
-  const filename = buildSuhuPdfFilename(data);
-  doc.save(filename);
-  return filename;
-}
-
-export function buildBscPdfFilename(data: BscFormData): string {
-  const parts = ['Pemantauan_Tekanan_BSC'];
-  const ruangPart = sanitizeFilenamePart(data.ruang);
-  const bulanPart = sanitizeFilenamePart(data.bulan);
-  const tahunPart = sanitizeFilenamePart(data.tahun);
-  if (ruangPart) parts.push(ruangPart);
-  if (bulanPart) parts.push(bulanPart);
-  if (tahunPart) parts.push(tahunPart);
-  return `${parts.join('_')}.pdf`;
-}
-
-export async function exportBscFormToPdf(data: BscFormData): Promise<string> {
-  const doc = new jsPDF({
-    orientation: 'landscape',
-    unit: 'mm',
-    format: 'a4',
-  });
-
-  const pageWidth = 297;
-  const marginX = 7;
-  const contentWidth = pageWidth - marginX * 2; // 283mm
-
-  // 1. Kop Surat (kiri) & Judul (kanan)
-  const kopLogos = await loadBscKopLogos();
-  if (kopLogos) {
-    const shieldH = 12.2;
-    const shieldW = (shieldH * kopLogos.shieldWidth) / kopLogos.shieldHeight;
-    doc.addImage(kopLogos.shieldDataUrl, 'PNG', marginX, 4.5, shieldW, shieldH);
-
-    const rsbaH = 11.5;
-    const rsbaW = (rsbaH * kopLogos.rsbaWidth) / kopLogos.rsbaHeight;
-    doc.addImage(kopLogos.rsbaDataUrl, 'PNG', marginX + 86, 4.8, rsbaW, rsbaH);
-  }
-
-  const kopTextCenterX = marginX + 49;
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.text('PEMERINTAH KABUPATEN PURWAKARTA', kopTextCenterX, 7, {
-    align: 'center',
-  });
-  doc.setFontSize(8.5);
-  doc.text('RSUD " BAYU ASIH "', kopTextCenterX, 10.2, {
-    align: 'center',
-  });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.6);
-  doc.text('Telepon : (0264) 200100', kopTextCenterX, 13, {
-    align: 'center',
-  });
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
-  doc.text('PURWAKARTA 41115', kopTextCenterX, 15.8, { align: 'center' });
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6.3);
-  doc.text(
-    'Laman www.rsba.or.id, Pos-el rsud.bayuasih@gmail.com',
-    kopTextCenterX,
-    18.4,
-    { align: 'center' }
-  );
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(12);
-  doc.text('PEMANTAUAN TEKANAN UDARA BSC', pageWidth - marginX, 9.5, {
-    align: 'right',
-  });
-
-  // 2. Baris Identitas: RUANG, BULAN, TAHUN
-  const metaY = 23.2;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.22);
-
-  doc.text('RUANG', marginX, metaY);
-  doc.text(':', marginX + 12, metaY);
-  doc.line(marginX + 15, metaY + 0.7, marginX + 60, metaY + 0.7);
-  if (data.ruang.trim()) {
-    doc.text(data.ruang.trim().toUpperCase(), marginX + 16, metaY);
-  }
-
-  const bulanX = pageWidth - marginX - 75;
-  doc.text('BULAN', bulanX, metaY);
-  doc.text(':', bulanX + 12, metaY);
-  doc.line(bulanX + 15, metaY + 0.7, bulanX + 43, metaY + 0.7);
-  if (data.bulan.trim()) {
-    doc.text(data.bulan.trim().toUpperCase(), bulanX + 29, metaY, {
-      align: 'center',
-    });
-  }
-
-  const tahunX = pageWidth - marginX - 28;
-  doc.text('TAHUN', tahunX, metaY);
-  doc.text(':', tahunX + 11, metaY);
-  doc.line(tahunX + 14, metaY + 0.7, pageWidth - marginX, metaY + 0.7);
-  if (data.tahun.trim()) {
-    doc.text(data.tahun.trim(), (tahunX + 14 + pageWidth - marginX) / 2, metaY, {
-      align: 'center',
-    });
-  }
-
-  // 3. Grid Utama
-  const tableStartY = 25.5;
-  const labelColW = 11.5;
-  const gridW = contentWidth - labelColW;
-  const shiftsPerDay = BSC_SHIFTS.length;
-  const totalCols = BSC_DAYS.length * shiftsPerDay;
-  const dayColW = gridW / 31;
-  const shiftColW = dayColW / shiftsPerDay;
-
-  const dayHeaderH = 4.2;
-  const psmHeaderH = 3.8;
-  const subHeaderH = 4.6;
-  const subRowH = 3.2; // 22 sub-rows * 3.2mm = 70.4mm
-  const bandH = subRowH * 2; // 6.4mm per band
-  const spacerH = 3.0;
-  const inisialH = 5.4;
-  const parafH = 5.4;
-
-  // Header Tanggal & 1..31 / P
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.2);
-  doc.rect(marginX, tableStartY, labelColW, dayHeaderH + psmHeaderH);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.text('Tanggal', marginX + labelColW / 2, tableStartY + 5, {
-    align: 'center',
-  });
-
-  BSC_DAYS.forEach((day, dIdx) => {
-    const dx = marginX + labelColW + dIdx * dayColW;
-    doc.rect(dx, tableStartY, dayColW, dayHeaderH);
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7);
-    doc.text(String(day), dx + dayColW / 2, tableStartY + 3, {
-      align: 'center',
-    });
-
-    BSC_SHIFTS.forEach((shift, sIdx) => {
-      const sx = dx + sIdx * shiftColW;
-      doc.rect(sx, tableStartY + dayHeaderH, shiftColW, psmHeaderH);
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.6);
-      doc.text(shift, sx + shiftColW / 2, tableStartY + dayHeaderH + 2.7, {
-        align: 'center',
-      });
-    });
-  });
-
-  // Sub-header: [blank] | Tekanan (Pa)
-  const subHeaderY = tableStartY + dayHeaderH + psmHeaderH;
-  doc.rect(marginX, subHeaderY, labelColW, subHeaderH);
-  doc.rect(marginX + labelColW, subHeaderY, gridW, subHeaderH);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.text('Tekanan (Pa)', marginX + labelColW + 1.5, subHeaderY + 3.3);
-
-  // 11 Bands x 2 sub-rows
-  const gridTopY = subHeaderY + subHeaderH;
-  BSC_PRESSURE_BANDS.forEach((band, bIdx) => {
-    const by = gridTopY + bIdx * bandH;
-    // Label cell (white background, spanning 2 sub-rows)
-    doc.setFillColor(255, 255, 255);
-    doc.rect(marginX, by, labelColW, bandH, 'FD');
-    doc.setFont('helvetica', 'bold');
-    doc.setFontSize(7.2);
-    doc.setTextColor(15, 23, 42);
-    doc.text(band.label, marginX + labelColW / 2, by + bandH / 2 + 1, {
-      align: 'center',
-    });
-
-    for (let subIdx = 0; subIdx < 2; subIdx++) {
-      const ry = by + subIdx * subRowH;
-      if (band.outOfRange) {
-        doc.setFillColor(191, 191, 191);
-        doc.rect(marginX + labelColW, ry, gridW, subRowH, 'F');
-      }
-      for (let col = 0; col < totalCols; col++) {
-        const cx = marginX + labelColW + col * shiftColW;
-        doc.rect(cx, ry, shiftColW, subRowH);
-      }
-    }
-  });
-
-  // Titik & garis grafik Tekanan
-  const totalGridH = BSC_PRESSURE_BANDS.length * bandH;
-  const pts: { cx: number; cy: number; out: boolean }[] = [];
-  BSC_DAYS.forEach((day, dIdx) => {
-    const rec = data.entries[String(day)];
-    if (!rec) return;
-    BSC_SHIFTS.forEach((shift, sIdx) => {
-      const val = parseNumericValue(rec[shift]?.pressure ?? '');
-      if (val === null) return;
-      const col = dIdx * shiftsPerDay + sIdx;
-      const cx = marginX + labelColW + (col + 0.5) * shiftColW;
-      const yPct = getBscPressureYPct(val);
-      const cy = gridTopY + (yPct / 100) * totalGridH;
-      pts.push({ cx, cy, out: isBscPressureOutOfRange(val) });
-    });
-  });
-
-  if (data.connectDots && pts.length > 1) {
-    doc.setDrawColor(15, 23, 42);
-    doc.setLineWidth(0.42);
-    for (let i = 1; i < pts.length; i++) {
-      doc.line(pts[i - 1].cx, pts[i - 1].cy, pts[i].cx, pts[i].cy);
-    }
-  }
-  for (const pt of pts) {
-    if (pt.out) {
-      doc.setFillColor(190, 18, 60);
-    } else {
-      doc.setFillColor(15, 23, 42);
-    }
-    doc.circle(pt.cx, pt.cy, 1.1, 'F');
-  }
-
-  // Blank spacer row
-  const spacerY = gridTopY + totalGridH;
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.2);
-  doc.rect(marginX, spacerY, contentWidth, spacerH);
-
-  // Inisial & Paraf rows
-  const iniTopY = spacerY + spacerH;
-  const parafTopY = iniTopY + inisialH;
-  doc.setTextColor(15, 23, 42);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.2);
-  doc.rect(marginX, iniTopY, labelColW, inisialH);
-  doc.text('Inisial', marginX + labelColW / 2, iniTopY + 3.6, {
-    align: 'center',
-  });
-  doc.rect(marginX, parafTopY, labelColW, parafH);
-  doc.text('Paraf', marginX + labelColW / 2, parafTopY + 3.6, {
-    align: 'center',
-  });
-
-  BSC_DAYS.forEach((day, dIdx) => {
-    const rec = data.entries[String(day)];
-    BSC_SHIFTS.forEach((shift, sIdx) => {
-      const col = dIdx * shiftsPerDay + sIdx;
-      const cx = marginX + labelColW + col * shiftColW;
-      doc.rect(cx, iniTopY, shiftColW, inisialH);
-      doc.rect(cx, parafTopY, shiftColW, parafH);
-
-      const entry = rec?.[shift];
-      if (entry?.inisial?.trim()) {
-        doc.setFont('helvetica', 'bold');
-        doc.setFontSize(6.5);
-        doc.text(entry.inisial.trim(), cx + shiftColW / 2, iniTopY + 3.6, {
-          align: 'center',
-        });
-      }
-      if (entry?.paraf?.trim()) {
-        doc.setFont('helvetica', 'normal');
-        doc.setFontSize(7);
-        doc.text(
-          entry.paraf.trim() === '✓' ? 'v' : entry.paraf.trim(),
-          cx + shiftColW / 2,
-          parafTopY + 3.7,
-          { align: 'center' }
-        );
-      }
-    });
-  });
-
-  // 4. Footer: Keterangan Box (kiri), CATATAN (tengah), Penanggung Jawab (kanan)
-  const footerY = parafTopY + parafH + 5;
-  doc.setDrawColor(15, 23, 42);
-  doc.setLineWidth(0.28);
-
-  // Keterangan box
-  const ketW = 55;
-  const ketH = Math.max(15, 8.5 + BSC_SHIFTS.length * 4.5);
-  doc.rect(marginX, footerY, ketW, ketH);
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.text('Keterangan :', marginX + 2.5, footerY + 4.8);
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  BSC_SHIFTS.forEach((shiftKey, idx) => {
-    const meta = BSC_SHIFT_META[shiftKey];
-    const lineY = footerY + 9.6 + idx * 4.4;
-    doc.setFont('helvetica', 'bold');
-    doc.text(shiftKey, marginX + 2.5, lineY);
-    doc.setFont('helvetica', 'normal');
-    doc.text(
-      `: ${meta.keteranganLabel} ( ${meta.timeRange} )`,
-      marginX + 6.5,
-      lineY
-    );
-  });
-
-  // CATATAN 4 lines
-  const catLabelX = marginX + ketW + 14;
-  const catColonX = catLabelX + 16;
-  const catLineStartX = catColonX + 3.5;
-  const catLineEndX = pageWidth - marginX - 66;
-  const maxCatTextW = catLineEndX - catLineStartX - 2;
-
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.8);
-  doc.text('CATATAN', catLabelX, footerY + 3.5);
-  doc.text(':', catColonX, footerY + 3.5);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.6);
-  const noteLines: string[] = [];
-  for (const para of (data.catatan || '').split(/\r?\n/)) {
-    const trimmed = para.trim();
-    if (!trimmed) {
-      noteLines.push('');
-    } else {
-      const wrapped = doc.splitTextToSize(trimmed, maxCatTextW) as string[];
-      noteLines.push(...wrapped);
-    }
-  }
-  doc.setLineWidth(0.22);
-  for (let i = 0; i < 4; i++) {
-    const ly = footerY + 3.5 + i * 5.2;
-    doc.line(catLineStartX, ly + 0.8, catLineEndX, ly + 0.8);
-    if (noteLines[i]?.trim()) {
-      doc.text(noteLines[i].trim(), catLineStartX + 1, ly);
-    }
-  }
-
-  // Kanan: Purwakarta + Penanggung Jawab
-  const pjCenterX = pageWidth - marginX - 30;
-  const tglText = data.tanggalSurat.trim();
-  const yrText = data.tahun.trim();
-  const signDateLine =
-    tglText && yrText
-      ? `Purwakarta, ${tglText} ${yrText}`
-      : tglText
-        ? `Purwakarta, ${tglText} 20......`
-        : yrText
-          ? `Purwakarta, ............................. ${yrText}`
-          : 'Purwakarta, ............................. 20......';
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  doc.text(signDateLine, pjCenterX, footerY + 3.5, { align: 'center' });
-  doc.setFont('helvetica', 'bold');
-  doc.text('PENANGGUNG JAWAB', pjCenterX, footerY + 7.8, { align: 'center' });
-
-  if (data.penanggungJawabSignatureDataUrl) {
-    const sigW = 24;
-    const sigH = sigW / (600 / 240);
-    doc.addImage(
-      data.penanggungJawabSignatureDataUrl,
-      'PNG',
-      pjCenterX - sigW / 2,
-      footerY + 9.2,
-      sigW,
-      sigH
-    );
-  }
-
-  const pjNameY = footerY + 21.5;
-  const pjName = data.penanggungJawab.trim();
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7.8);
-  doc.text('(', pjCenterX - 24, pjNameY);
-  doc.text(')', pjCenterX + 24, pjNameY);
-  doc.line(pjCenterX - 22, pjNameY + 0.7, pjCenterX + 22, pjNameY + 0.7);
-  if (pjName) {
-    doc.setFont('helvetica', 'bold');
-    doc.text(pjName, pjCenterX, pjNameY, { align: 'center' });
-  }
-
-  const filename = buildBscPdfFilename(data);
   doc.save(filename);
   return filename;
 }

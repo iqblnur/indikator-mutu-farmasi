@@ -14,8 +14,10 @@ import {
   DateFormatOption,
   PharmacyFindingRow,
   PharmacyLetterMeta,
+  PharmacySavedRecord,
 } from '../types/form';
 import { formatIndonesianDate } from '../utils/dateFormat';
+import { RekapArchiveBar } from './RekapArchiveBar';
 import { RowPhotoUploader } from './RowPhotoUploader';
 import { SignaturePad } from './SignaturePad';
 
@@ -23,6 +25,8 @@ interface PharmacyFormEditorProps {
   rows: PharmacyFindingRow[];
   meta: PharmacyLetterMeta;
   activeRowId: string | null;
+  savedRecords: PharmacySavedRecord[];
+  saveNotice: string | null;
   onSelectRow: (id: string) => void;
   onUpdateMeta: (partial: Partial<PharmacyLetterMeta>) => void;
   onAddRow: () => void;
@@ -30,6 +34,11 @@ interface PharmacyFormEditorProps {
   onDeleteRow: (id: string) => void;
   onDuplicateRow: (id: string) => void;
   onMoveRow: (index: number, direction: 'up' | 'down') => void;
+  onSaveRecord: () => void;
+  onLoadSavedRecord: (id: string, andPrint?: boolean) => void;
+  onDeleteSavedRecord: (id: string) => void;
+  onClearAllSaved: () => void;
+  onPrint: () => void;
 }
 
 const PHARMACY_UNIT_SUGGESTIONS = [
@@ -47,6 +56,8 @@ export function PharmacyFormEditor({
   rows,
   meta,
   activeRowId,
+  savedRecords,
+  saveNotice,
   onSelectRow,
   onUpdateMeta,
   onAddRow,
@@ -54,11 +65,41 @@ export function PharmacyFormEditor({
   onDeleteRow,
   onDuplicateRow,
   onMoveRow,
+  onSaveRecord,
+  onLoadSavedRecord,
+  onDeleteSavedRecord,
+  onClearAllSaved,
+  onPrint,
 }: PharmacyFormEditorProps) {
   const [showDocSettings, setShowDocSettings] = useState(false);
 
+  const totalPhotos = rows.reduce((sum, r) => sum + (r.photos?.length ?? 0), 0);
+
   return (
     <div className="space-y-5 pb-10">
+      <RekapArchiveBar
+        sectionLabel="Rekapan Penyimpanan Temuan Depo Farmasi"
+        modalTitle="Rekapan Temuan Depo Farmasi"
+        modalDescription="Pilih rekapan temuan depo/unit farmasi yang tersimpan untuk dimuat kembali atau langsung dicetak."
+        emptyLabel="Belum ada rekapan Temuan Depo Farmasi yang disimpan."
+        searchPlaceholder="Cari judul, nama depo/unit farmasi, atau tanggal..."
+        statusSummary={`${rows.length} temuan · ${totalPhotos} foto dokumentasi pada lembar aktif`}
+        items={savedRecords.map((rec) => ({
+          id: rec.id,
+          title: rec.title,
+          subtitleLine: rec.summaryUnits,
+          metaLine: `Tanggal: ${rec.dateRange} · ${rec.rowCount} baris · ${rec.photoCount} foto`,
+          savedAt: rec.savedAt,
+          searchText: `${rec.letterDate} ${rec.dateRange} ${rec.summaryUnits}`,
+        }))}
+        saveNotice={saveNotice}
+        onSave={onSaveRecord}
+        onLoad={onLoadSavedRecord}
+        onDelete={onDeleteSavedRecord}
+        onClearAll={onClearAllSaved}
+        onPrint={onPrint}
+      />
+
       {/* Pengaturan Judul & Format Tanggal */}
       <section className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <button

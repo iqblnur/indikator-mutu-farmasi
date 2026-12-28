@@ -10,7 +10,6 @@ import {
   FileCheck2,
   FileDown,
   FileText,
-  Gauge,
   KeyRound,
   Menu,
   PanelLeftClose,
@@ -18,14 +17,11 @@ import {
   Pill,
   Printer,
   Save,
-  Thermometer,
   Wrench,
   X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { BscDocumentPreview } from './components/BscDocumentPreview';
-import { BscFormEditor } from './components/BscFormEditor';
 import { DelegasiDocumentPreview } from './components/DelegasiDocumentPreview';
 import { DelegasiFormEditor } from './components/DelegasiFormEditor';
 import { DocumentPreview } from './components/DocumentPreview';
@@ -38,20 +34,8 @@ import { PharmacyDocumentPreview } from './components/PharmacyDocumentPreview';
 import { PharmacyFormEditor } from './components/PharmacyFormEditor';
 import { RkkDocumentPreview } from './components/RkkDocumentPreview';
 import { RkkFormEditor } from './components/RkkFormEditor';
-import { SuhuDocumentPreview } from './components/SuhuDocumentPreview';
-import { SuhuFormEditor } from './components/SuhuFormEditor';
 import { SupervisiDocumentPreview } from './components/SupervisiDocumentPreview';
 import { SupervisiFormEditor } from './components/SupervisiFormEditor';
-import {
-  BSC_REKAP_STORAGE_KEY,
-  BSC_STORAGE_KEY,
-  buildBscSampleData,
-  countFilledBscSlots,
-  createEmptyBscData,
-  getBscDateLockStatus,
-  loadBscRekap,
-  loadInitialBscState,
-} from './data/bscData';
 import {
   buildKunciSampleData,
   cloneKunciData,
@@ -78,18 +62,22 @@ import {
   loadLeaveMaster,
   REKAP_DELEGASI_STORAGE_KEY,
 } from './data/leaveMasterData';
+import {
+  buildMaintenanceSavedRecord,
+  buildPharmacySavedRecord,
+  buildRoomSavedRecord,
+  cloneMaintenanceSnapshot,
+  clonePharmacySnapshot,
+  cloneRoomSnapshot,
+  FARMASI_REKAP_STORAGE_KEY,
+  loadMaintenanceRekap,
+  loadPharmacyRekap,
+  loadRoomRekap,
+  MAINTENANCE_REKAP_STORAGE_KEY,
+  RUANGAN_REKAP_STORAGE_KEY,
+} from './data/reportRekapData';
 import { getDefaultEducationForRole } from './data/rkkMasterData';
 import { RKK_TOTAL_QUESTIONS } from './data/rkkQuestions';
-import {
-  buildSuhuSampleData,
-  countFilledSuhuSlots,
-  createEmptySuhuData,
-  getShiftScheduleStatus,
-  loadInitialSuhuState,
-  loadSuhuRekap,
-  SUHU_REKAP_STORAGE_KEY,
-  SUHU_STORAGE_KEY,
-} from './data/suhuData';
 import {
   createDefaultSupervisiDepoItems,
   createDefaultSupervisiItems,
@@ -98,10 +86,6 @@ import {
 } from './data/supervisiQuestions';
 import {
   ActiveFormTab,
-  BscFormData,
-  BscSavedRecord,
-  BscShiftEntry,
-  BscShiftKey,
   DelegasiCutiData,
   DocumentMeta,
   FindingRow,
@@ -112,14 +96,13 @@ import {
   KunciSavedRecord,
   MaintenanceMeta,
   MaintenanceRow,
+  MaintenanceSavedRecord,
   PharmacyFindingRow,
   PharmacyLetterMeta,
+  PharmacySavedRecord,
   RkkFormData,
   RkkOption,
-  SuhuFormData,
-  SuhuSavedRecord,
-  SuhuShiftEntry,
-  SuhuShiftKey,
+  RoomSavedRecord,
   SupervisiAspectItem,
   SupervisiFormData,
   SupervisiMode,
@@ -127,40 +110,32 @@ import {
 } from './types/form';
 import { getTodayIsoDate } from './utils/dateFormat';
 import {
-  buildBscPdfFilename,
   buildDelegasiPdfFilename,
   buildKunciPdfFilename,
   buildMaintenancePdfFilename,
   buildPdfFilename,
   buildPharmacyPdfFilename,
   buildRkkPdfFilename,
-  buildSuhuPdfFilename,
   buildSupervisiPdfFilename,
-  exportBscFormToPdf,
   exportDelegasiFormToPdf,
   exportFormToPdf,
   exportKunciFormToPdf,
   exportMaintenanceFormToPdf,
   exportPharmacyFormToPdf,
   exportRkkFormToPdf,
-  exportSuhuFormToPdf,
   exportSupervisiFormToPdf,
 } from './utils/pdfExport';
 import { renderStrokesToDataUrl } from './utils/signatureRenderer';
 import {
-  buildBscWordFilename,
   buildDelegasiWordFilename,
   buildKunciWordFilename,
   buildMaintenanceWordFilename,
   buildRkkWordFilename,
-  buildSuhuWordFilename,
   buildSupervisiWordFilename,
-  exportBscFormToWord,
   exportDelegasiFormToWord,
   exportKunciFormToWord,
   exportMaintenanceFormToWord,
   exportRkkFormToWord,
-  exportSuhuFormToWord,
   exportSupervisiFormToWord,
 } from './utils/wordExport';
 
@@ -243,16 +218,6 @@ const PANEL_ITEMS: {
     id: 'supervisi',
     label: 'Supervisi',
     icon: ClipboardCheck,
-  },
-  {
-    id: 'suhu',
-    label: 'Pemantauan Suhu',
-    icon: Thermometer,
-  },
-  {
-    id: 'bsc',
-    label: 'Pemantauan Tekanan BSC',
-    icon: Gauge,
   },
   {
     id: 'kunci',
@@ -615,8 +580,13 @@ function loadInitialDelegasiState(): DelegasiCutiData {
           tanggalSurat: str('tanggalSurat', defaults.tanggalSurat),
           mengetahuiNama: str('mengetahuiNama', defaults.mengetahuiNama),
           mengetahuiNip: str('mengetahuiNip', defaults.mengetahuiNip),
-          mengetahuiStrokes: [],
-          mengetahuiSignatureDataUrl: '',
+          mengetahuiStrokes: Array.isArray(parsed.mengetahuiStrokes)
+            ? (parsed.mengetahuiStrokes as DelegasiCutiData['mengetahuiStrokes'])
+            : [],
+          mengetahuiSignatureDataUrl: str(
+            'mengetahuiSignatureDataUrl',
+            defaults.mengetahuiSignatureDataUrl
+          ),
           apjNama: str('apjNama', defaults.apjNama),
           parafApjStrokes: Array.isArray(parsed.parafApjStrokes)
             ? (parsed.parafApjStrokes as DelegasiCutiData['parafApjStrokes'])
@@ -800,8 +770,6 @@ function loadInitialTab(): ActiveFormTab {
       saved === 'farmasi' ||
       saved === 'ruangan' ||
       saved === 'supervisi' ||
-      saved === 'suhu' ||
-      saved === 'bsc' ||
       saved === 'kunci' ||
       saved === 'maintenance' ||
       saved === 'rkk' ||
@@ -1169,8 +1137,6 @@ export default function App() {
   const initialPharm = useRef(loadInitialPharmacyState());
   const initialSupervisi = useRef(loadInitialSupervisiState('ruangan'));
   const initialSupervisiDepo = useRef(loadInitialSupervisiState('depo'));
-  const initialSuhu = useRef(loadInitialSuhuState());
-  const initialBsc = useRef(loadInitialBscState());
   const initialKunci = useRef(loadInitialKunciState());
   const initialMaintenance = useRef(loadInitialMaintenanceState());
   const initialRkk = useRef(loadInitialRkkState());
@@ -1184,6 +1150,8 @@ export default function App() {
   const [activeRowId, setActiveRowId] = useState<string | null>(
     initialRoom.current.rows[0]?.id ?? null
   );
+  const [roomRekap, setRoomRekap] = useState<RoomSavedRecord[]>(loadRoomRekap);
+  const [roomSaveNotice, setRoomSaveNotice] = useState<string | null>(null);
 
   // State Tab 2: Temuan Depo Farmasi
   const [pharmacyRows, setPharmacyRows] = useState<PharmacyFindingRow[]>(
@@ -1194,6 +1162,11 @@ export default function App() {
   );
   const [activePharmacyRowId, setActivePharmacyRowId] = useState<string | null>(
     initialPharm.current.rows[0]?.id ?? null
+  );
+  const [pharmacyRekap, setPharmacyRekap] =
+    useState<PharmacySavedRecord[]>(loadPharmacyRekap);
+  const [pharmacySaveNotice, setPharmacySaveNotice] = useState<string | null>(
+    null
   );
 
   // State Tab 3: Panel Supervisi (Apoteker Ruangan & Depo Farmasi)
@@ -1229,23 +1202,6 @@ export default function App() {
   );
   const [headerSavedToast, setHeaderSavedToast] = useState(false);
 
-  // State Tab Pemantauan Suhu
-  const [suhuData, setSuhuData] = useState<SuhuFormData>(initialSuhu.current);
-  const [selectedSuhuDay, setSelectedSuhuDay] = useState<number>(() =>
-    new Date().getDate()
-  );
-  const [suhuRekap, setSuhuRekap] =
-    useState<SuhuSavedRecord[]>(loadSuhuRekap);
-  const [suhuSaveNotice, setSuhuSaveNotice] = useState<string | null>(null);
-
-  // State Tab Pemantauan Tekanan BSC
-  const [bscData, setBscData] = useState<BscFormData>(initialBsc.current);
-  const [selectedBscDay, setSelectedBscDay] = useState<number>(() =>
-    new Date().getDate()
-  );
-  const [bscRekap, setBscRekap] = useState<BscSavedRecord[]>(loadBscRekap);
-  const [bscSaveNotice, setBscSaveNotice] = useState<string | null>(null);
-
   // State Tab Serah Terima Kunci Lemari Narkotika & Psikotropika
   const [kunciData, setKunciData] = useState<KunciFormData>(
     initialKunci.current
@@ -1268,6 +1224,11 @@ export default function App() {
   const [activeMaintenanceRowId, setActiveMaintenanceRowId] = useState<
     string | null
   >(initialMaintenance.current.rows[0]?.id ?? null);
+  const [maintenanceRekap, setMaintenanceRekap] =
+    useState<MaintenanceSavedRecord[]>(loadMaintenanceRekap);
+  const [maintenanceSaveNotice, setMaintenanceSaveNotice] = useState<
+    string | null
+  >(null);
 
   // State Tab 5: Panel Rincian Kewenangan Klinis (RKK)
   const [rkkData, setRkkData] = useState<RkkFormData>(initialRkk.current);
@@ -1314,38 +1275,27 @@ export default function App() {
         ? buildPharmacyPdfFilename(pharmacyRows, pharmacyMeta)
         : activeTab === 'supervisi'
           ? buildSupervisiPdfFilename(currentSupervisiData, supervisiMode)
-          : activeTab === 'suhu'
-            ? buildSuhuPdfFilename(suhuData)
-            : activeTab === 'bsc'
-              ? buildBscPdfFilename(bscData)
-              : activeTab === 'kunci'
-                ? buildKunciPdfFilename(kunciData)
-                : activeTab === 'rkk'
-                  ? buildRkkPdfFilename(rkkData)
-                  : activeTab === 'delegasi'
-                    ? buildDelegasiPdfFilename(delegasiData)
-                    : buildMaintenancePdfFilename(
-                        maintenanceRows,
-                        maintenanceMeta
-                      );
+          : activeTab === 'kunci'
+            ? buildKunciPdfFilename(kunciData)
+            : activeTab === 'rkk'
+              ? buildRkkPdfFilename(rkkData)
+              : activeTab === 'delegasi'
+                ? buildDelegasiPdfFilename(delegasiData)
+                : buildMaintenancePdfFilename(
+                    maintenanceRows,
+                    maintenanceMeta
+                  );
 
   const plannedWordFilename =
     activeTab === 'supervisi'
       ? buildSupervisiWordFilename(currentSupervisiData, supervisiMode)
-      : activeTab === 'suhu'
-        ? buildSuhuWordFilename(suhuData)
-        : activeTab === 'bsc'
-          ? buildBscWordFilename(bscData)
-          : activeTab === 'kunci'
-            ? buildKunciWordFilename(kunciData)
-            : activeTab === 'rkk'
-              ? buildRkkWordFilename(rkkData)
-              : activeTab === 'delegasi'
-                ? buildDelegasiWordFilename(delegasiData)
-                : buildMaintenanceWordFilename(
-                    maintenanceRows,
-                    maintenanceMeta
-                  );
+      : activeTab === 'kunci'
+        ? buildKunciWordFilename(kunciData)
+        : activeTab === 'rkk'
+          ? buildRkkWordFilename(rkkData)
+          : activeTab === 'delegasi'
+            ? buildDelegasiWordFilename(delegasiData)
+            : buildMaintenanceWordFilename(maintenanceRows, maintenanceMeta);
 
   const previewViewportRef = useRef<HTMLDivElement>(null);
 
@@ -1486,47 +1436,54 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(SUHU_STORAGE_KEY, JSON.stringify(suhuData));
+      localStorage.setItem(
+        RUANGAN_REKAP_STORAGE_KEY,
+        JSON.stringify(roomRekap)
+      );
     } catch {
       // Ignore quota errors
     }
-  }, [suhuData]);
+  }, [roomRekap]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(SUHU_REKAP_STORAGE_KEY, JSON.stringify(suhuRekap));
-    } catch {
-      // Ignore quota errors
-    }
-  }, [suhuRekap]);
-
-  useEffect(() => {
-    if (!suhuSaveNotice) return;
-    const timer = setTimeout(() => setSuhuSaveNotice(null), 4000);
+    if (!roomSaveNotice) return;
+    const timer = setTimeout(() => setRoomSaveNotice(null), 4000);
     return () => clearTimeout(timer);
-  }, [suhuSaveNotice]);
+  }, [roomSaveNotice]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(BSC_STORAGE_KEY, JSON.stringify(bscData));
+      localStorage.setItem(
+        FARMASI_REKAP_STORAGE_KEY,
+        JSON.stringify(pharmacyRekap)
+      );
     } catch {
       // Ignore quota errors
     }
-  }, [bscData]);
+  }, [pharmacyRekap]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(BSC_REKAP_STORAGE_KEY, JSON.stringify(bscRekap));
-    } catch {
-      // Ignore quota errors
-    }
-  }, [bscRekap]);
-
-  useEffect(() => {
-    if (!bscSaveNotice) return;
-    const timer = setTimeout(() => setBscSaveNotice(null), 4000);
+    if (!pharmacySaveNotice) return;
+    const timer = setTimeout(() => setPharmacySaveNotice(null), 4000);
     return () => clearTimeout(timer);
-  }, [bscSaveNotice]);
+  }, [pharmacySaveNotice]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        MAINTENANCE_REKAP_STORAGE_KEY,
+        JSON.stringify(maintenanceRekap)
+      );
+    } catch {
+      // Ignore quota errors
+    }
+  }, [maintenanceRekap]);
+
+  useEffect(() => {
+    if (!maintenanceSaveNotice) return;
+    const timer = setTimeout(() => setMaintenanceSaveNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [maintenanceSaveNotice]);
 
   useEffect(() => {
     try {
@@ -1567,12 +1524,7 @@ export default function App() {
       const el = previewViewportRef.current;
       if (!el) return;
       const availableWidth = el.clientWidth - 48;
-      const paperPixelWidth =
-        activeTab === 'delegasi'
-          ? 559
-          : activeTab === 'suhu' || activeTab === 'bsc'
-            ? 1122
-            : 794;
+      const paperPixelWidth = activeTab === 'delegasi' ? 559 : 794;
       if (availableWidth > 0 && availableWidth < paperPixelWidth) {
         const fitted = Math.max(0.42, Math.min(1, availableWidth / paperPixelWidth));
         setZoom(Number(fitted.toFixed(2)));
@@ -2054,8 +2006,13 @@ export default function App() {
       ...record.snapshot,
       leaveType: resolvedLeaveType,
       layoutMode: '1up',
-      mengetahuiStrokes: [],
-      mengetahuiSignatureDataUrl: '',
+      mengetahuiStrokes: Array.isArray(record.snapshot.mengetahuiStrokes)
+        ? record.snapshot.mengetahuiStrokes
+        : [],
+      mengetahuiSignatureDataUrl:
+        typeof record.snapshot.mengetahuiSignatureDataUrl === 'string'
+          ? record.snapshot.mengetahuiSignatureDataUrl
+          : '',
     });
     setSaveRekapNotice(
       `Data ${resolvedLeaveType} "${record.pemberiNama || 'Delegasi'}" dimuat kembali ke formulir.`
@@ -2187,251 +2144,6 @@ export default function App() {
     setSupervisiRekap([]);
   };
 
-  // Handlers Panel Pemantauan Suhu
-  const handleUpdateSuhuData = (partial: Partial<SuhuFormData>) => {
-    setSuhuData((prev) => ({ ...prev, ...partial }));
-  };
-
-  const handleUpdateSuhuShift = (
-    day: number,
-    shift: SuhuShiftKey,
-    partial: Partial<SuhuShiftEntry>
-  ) => {
-    const dayKey = String(day);
-    setSuhuData((prev) => {
-      const schedule = getShiftScheduleStatus(
-        prev.tahun,
-        prev.bulan,
-        day,
-        shift,
-        new Date()
-      );
-      if (!schedule.allowed) {
-        return prev;
-      }
-      const curDay = prev.entries[dayKey] ?? {
-        P: { temp: '', humidity: '', inisial: '', paraf: '', catatan: '' },
-        S: { temp: '', humidity: '', inisial: '', paraf: '', catatan: '' },
-        M: { temp: '', humidity: '', inisial: '', paraf: '', catatan: '' },
-      };
-      return {
-        ...prev,
-        entries: {
-          ...prev.entries,
-          [dayKey]: {
-            ...curDay,
-            [shift]: {
-              ...curDay[shift],
-              ...partial,
-            },
-          },
-        },
-      };
-    });
-  };
-
-  const handleSaveSuhuRecord = () => {
-    const filledCount = countFilledSuhuSlots(suhuData);
-    if (!suhuData.namaRuangan.trim() && filledCount === 0) {
-      setSuhuSaveNotice(
-        'Isi minimal nama ruangan atau satu nilai suhu/kelembaban sebelum menyimpan.'
-      );
-      return;
-    }
-
-    const clonedEntries: SuhuFormData['entries'] = {};
-    for (const [k, dayVal] of Object.entries(suhuData.entries)) {
-      clonedEntries[k] = {
-        P: { ...dayVal.P },
-        S: { ...dayVal.S },
-        M: { ...dayVal.M },
-      };
-    }
-
-    const snapshot: SuhuFormData = {
-      ...suhuData,
-      entries: clonedEntries,
-      penanggungJawabStrokes: suhuData.penanggungJawabStrokes.map((s) => ({
-        ...s,
-        points: s.points.map((p) => ({ ...p })),
-      })),
-    };
-
-    const newRecord: SuhuSavedRecord = {
-      id: `suhu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      savedAt: new Date().toISOString(),
-      namaRuangan: suhuData.namaRuangan.trim(),
-      bulan: suhuData.bulan.trim(),
-      tahun: suhuData.tahun.trim(),
-      filledCount,
-      snapshot,
-    };
-
-    const isMatch = (rec: SuhuSavedRecord) =>
-      rec.namaRuangan.toLowerCase() === newRecord.namaRuangan.toLowerCase() &&
-      rec.bulan.toLowerCase() === newRecord.bulan.toLowerCase() &&
-      rec.tahun === newRecord.tahun;
-
-    const alreadyExists = suhuRekap.some(isMatch);
-    setSuhuRekap((prev) => {
-      const idx = prev.findIndex(isMatch);
-      if (idx !== -1) {
-        const copy = [...prev];
-        copy[idx] = { ...newRecord, id: prev[idx].id };
-        return copy;
-      }
-      return [newRecord, ...prev];
-    });
-
-    setSuhuSaveNotice(
-      alreadyExists
-        ? `Arsip suhu "${newRecord.namaRuangan || 'Ruangan'}" (${newRecord.bulan} ${newRecord.tahun}) berhasil diperbarui.`
-        : `Data pemantauan suhu "${newRecord.namaRuangan || 'Ruangan'}" berhasil disimpan.`
-    );
-  };
-
-  const handleLoadSuhuRecord = (record: SuhuSavedRecord, andPrint = false) => {
-    setSuhuData(record.snapshot);
-    setSuhuSaveNotice(
-      `Data suhu "${record.namaRuangan || record.bulan}" dimuat kembali ke formulir.`
-    );
-    if (andPrint) {
-      setTimeout(() => {
-        window.print();
-      }, 120);
-    }
-  };
-
-  const handleDeleteSuhuRecord = (id: string) => {
-    setSuhuRekap((prev) => prev.filter((item) => item.id !== id));
-  };
-
-  const handleClearAllSuhuRekap = () => {
-    setSuhuRekap([]);
-  };
-
-  // Handlers Panel Pemantauan Tekanan BSC
-  const handleUpdateBscData = (partial: Partial<BscFormData>) => {
-    setBscData((prev) => ({ ...prev, ...partial }));
-  };
-
-  const handleUpdateBscShift = (
-    day: number,
-    shift: BscShiftKey,
-    partial: Partial<BscShiftEntry>
-  ) => {
-    const dayKey = String(day);
-    setBscData((prev) => {
-      const lockStatus = getBscDateLockStatus(
-        prev.tahun,
-        prev.bulan,
-        day,
-        new Date()
-      );
-      if (!lockStatus.allowed) {
-        return prev;
-      }
-      const curDay = prev.entries[dayKey] ?? {
-        P: { pressure: '', inisial: '', paraf: '', catatan: '' },
-        S: { pressure: '', inisial: '', paraf: '', catatan: '' },
-        M: { pressure: '', inisial: '', paraf: '', catatan: '' },
-      };
-      return {
-        ...prev,
-        entries: {
-          ...prev.entries,
-          [dayKey]: {
-            ...curDay,
-            [shift]: {
-              ...curDay[shift],
-              ...partial,
-            },
-          },
-        },
-      };
-    });
-  };
-
-  const handleSaveBscRecord = () => {
-    const filledCount = countFilledBscSlots(bscData);
-    if (!bscData.ruang.trim() && filledCount === 0) {
-      setBscSaveNotice(
-        'Isi minimal nama ruang atau satu nilai tekanan (Pa) sebelum menyimpan.'
-      );
-      return;
-    }
-
-    const clonedEntries: BscFormData['entries'] = {};
-    for (const [k, dayVal] of Object.entries(bscData.entries)) {
-      clonedEntries[k] = {
-        P: { ...dayVal.P },
-        S: { ...dayVal.S },
-        M: { ...dayVal.M },
-      };
-    }
-
-    const snapshot: BscFormData = {
-      ...bscData,
-      entries: clonedEntries,
-      penanggungJawabStrokes: bscData.penanggungJawabStrokes.map((s) => ({
-        ...s,
-        points: s.points.map((p) => ({ ...p })),
-      })),
-    };
-
-    const newRecord: BscSavedRecord = {
-      id: `bsc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      savedAt: new Date().toISOString(),
-      ruang: bscData.ruang.trim(),
-      bulan: bscData.bulan.trim(),
-      tahun: bscData.tahun.trim(),
-      filledCount,
-      snapshot,
-    };
-
-    const isMatch = (rec: BscSavedRecord) =>
-      rec.ruang.toLowerCase() === newRecord.ruang.toLowerCase() &&
-      rec.bulan.toLowerCase() === newRecord.bulan.toLowerCase() &&
-      rec.tahun === newRecord.tahun;
-
-    const alreadyExists = bscRekap.some(isMatch);
-    setBscRekap((prev) => {
-      const idx = prev.findIndex(isMatch);
-      if (idx !== -1) {
-        const copy = [...prev];
-        copy[idx] = { ...newRecord, id: prev[idx].id };
-        return copy;
-      }
-      return [newRecord, ...prev];
-    });
-
-    setBscSaveNotice(
-      alreadyExists
-        ? `Arsip BSC "${newRecord.ruang || 'Ruang'}" (${newRecord.bulan} ${newRecord.tahun}) berhasil diperbarui.`
-        : `Data pemantauan tekanan BSC "${newRecord.ruang || 'Ruang'}" berhasil disimpan.`
-    );
-  };
-
-  const handleLoadBscRecord = (record: BscSavedRecord, andPrint = false) => {
-    setBscData(record.snapshot);
-    setBscSaveNotice(
-      `Data BSC "${record.ruang || record.bulan}" dimuat kembali ke formulir.`
-    );
-    if (andPrint) {
-      setTimeout(() => {
-        window.print();
-      }, 120);
-    }
-  };
-
-  const handleDeleteBscRecord = (id: string) => {
-    setBscRekap((prev) => prev.filter((item) => item.id !== id));
-  };
-
-  const handleClearAllBscRekap = () => {
-    setBscRekap([]);
-  };
-
   // Handlers Panel Serah Terima Kunci Narkotika
   const handleUpdateKunciData = (partial: Partial<KunciFormData>) => {
     setKunciData((prev) => ({ ...prev, ...partial }));
@@ -2527,7 +2239,201 @@ export default function App() {
     setKunciRekap([]);
   };
 
+  // Handlers Rekapan Temuan Ruangan
+  const handleSaveRoomRecord = () => {
+    const hasContent = rows.some(
+      (r) =>
+        r.roomName.trim() !== '' ||
+        r.findings.trim() !== '' ||
+        r.roomHeadName.trim() !== '' ||
+        (r.photos?.length ?? 0) > 0 ||
+        Boolean(r.signatureDataUrl)
+    );
+    if (!hasContent) {
+      setRoomSaveNotice(
+        'Isi minimal nama ruangan, temuan, atau foto sebelum menyimpan ke rekapan.'
+      );
+      return;
+    }
+
+    const newRecord = buildRoomSavedRecord(rows, meta);
+    const nextList = [newRecord, ...roomRekap];
+    try {
+      localStorage.setItem(RUANGAN_REKAP_STORAGE_KEY, JSON.stringify(nextList));
+      setRoomRekap(nextList);
+      setRoomSaveNotice(
+        `Rekapan "${newRecord.summaryRooms}" (${newRecord.rowCount} baris) berhasil disimpan.`
+      );
+    } catch {
+      setRoomSaveNotice(
+        'Penyimpanan penuh (kemungkinan terlalu banyak foto). Hapus sebagian rekapan lama terlebih dahulu.'
+      );
+    }
+  };
+
+  const handleLoadRoomRecord = (id: string, andPrint = false) => {
+    const found = roomRekap.find((item) => item.id === id);
+    if (!found) return;
+    const restored = cloneRoomSnapshot(found.snapshot.rows, found.snapshot.meta);
+    setRows(restored.rows);
+    setMeta(restored.meta);
+    setActiveRowId(restored.rows[0]?.id ?? null);
+    setRoomSaveNotice(
+      `Rekapan Temuan Ruangan "${found.summaryRooms}" dimuat kembali ke formulir.`
+    );
+    if (andPrint) {
+      setTimeout(() => {
+        window.print();
+      }, 120);
+    }
+  };
+
+  const handleDeleteRoomRecord = (id: string) => {
+    setRoomRekap((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleClearAllRoomRekap = () => {
+    setRoomRekap([]);
+  };
+
+  // Handlers Rekapan Temuan Depo Farmasi
+  const handleSavePharmacyRecord = () => {
+    const hasContent = pharmacyRows.some(
+      (r) =>
+        r.pharmacyUnit.trim() !== '' ||
+        r.findings.trim() !== '' ||
+        r.followUpPlan.trim() !== '' ||
+        (r.photos?.length ?? 0) > 0
+    );
+    if (!hasContent) {
+      setPharmacySaveNotice(
+        'Isi minimal nama depo/unit farmasi, temuan, atau foto sebelum menyimpan ke rekapan.'
+      );
+      return;
+    }
+
+    const newRecord = buildPharmacySavedRecord(pharmacyRows, pharmacyMeta);
+    const nextList = [newRecord, ...pharmacyRekap];
+    try {
+      localStorage.setItem(FARMASI_REKAP_STORAGE_KEY, JSON.stringify(nextList));
+      setPharmacyRekap(nextList);
+      setPharmacySaveNotice(
+        `Rekapan "${newRecord.summaryUnits}" (${newRecord.rowCount} temuan) berhasil disimpan.`
+      );
+    } catch {
+      setPharmacySaveNotice(
+        'Penyimpanan penuh (kemungkinan terlalu banyak foto). Hapus sebagian rekapan lama terlebih dahulu.'
+      );
+    }
+  };
+
+  const handleLoadPharmacyRecord = (id: string, andPrint = false) => {
+    const found = pharmacyRekap.find((item) => item.id === id);
+    if (!found) return;
+    const restored = clonePharmacySnapshot(
+      found.snapshot.rows,
+      found.snapshot.meta
+    );
+    setPharmacyRows(restored.rows);
+    setPharmacyMeta(restored.meta);
+    setActivePharmacyRowId(restored.rows[0]?.id ?? null);
+    setPharmacySaveNotice(
+      `Rekapan Temuan Depo Farmasi "${found.summaryUnits}" dimuat kembali ke formulir.`
+    );
+    if (andPrint) {
+      setTimeout(() => {
+        window.print();
+      }, 120);
+    }
+  };
+
+  const handleDeletePharmacyRecord = (id: string) => {
+    setPharmacyRekap((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleClearAllPharmacyRekap = () => {
+    setPharmacyRekap([]);
+  };
+
+  // Handlers Rekapan Laporan Maintenance
+  const handleSaveMaintenanceRecord = () => {
+    const hasContent =
+      maintenanceMeta.picName.trim() !== '' ||
+      maintenanceRows.some(
+        (r) =>
+          r.pharmacyUnit.trim() !== '' ||
+          r.maintenanceReport.trim() !== '' ||
+          (r.photos?.length ?? 0) > 0
+      );
+    if (!hasContent) {
+      setMaintenanceSaveNotice(
+        'Isi minimal nama depo/unit, laporan maintenance, atau foto sebelum menyimpan ke rekapan.'
+      );
+      return;
+    }
+
+    const newRecord = buildMaintenanceSavedRecord(
+      maintenanceRows,
+      maintenanceMeta
+    );
+    const nextList = [newRecord, ...maintenanceRekap];
+    try {
+      localStorage.setItem(
+        MAINTENANCE_REKAP_STORAGE_KEY,
+        JSON.stringify(nextList)
+      );
+      setMaintenanceRekap(nextList);
+      setMaintenanceSaveNotice(
+        `Rekapan Maintenance "${newRecord.summaryUnits}" (${newRecord.rowCount} laporan) berhasil disimpan.`
+      );
+    } catch {
+      setMaintenanceSaveNotice(
+        'Penyimpanan penuh (kemungkinan terlalu banyak foto). Hapus sebagian rekapan lama terlebih dahulu.'
+      );
+    }
+  };
+
+  const handleLoadMaintenanceRecord = (id: string, andPrint = false) => {
+    const found = maintenanceRekap.find((item) => item.id === id);
+    if (!found) return;
+    const restored = cloneMaintenanceSnapshot(
+      found.snapshot.rows,
+      found.snapshot.meta
+    );
+    setMaintenanceRows(restored.rows);
+    setMaintenanceMeta(restored.meta);
+    setActiveMaintenanceRowId(restored.rows[0]?.id ?? null);
+    setMaintenanceSaveNotice(
+      `Rekapan Maintenance "${found.summaryUnits}" dimuat kembali ke formulir.`
+    );
+    if (andPrint) {
+      setTimeout(() => {
+        window.print();
+      }, 120);
+    }
+  };
+
+  const handleDeleteMaintenanceRecord = (id: string) => {
+    setMaintenanceRekap((prev) => prev.filter((item) => item.id !== id));
+  };
+
+  const handleClearAllMaintenanceRekap = () => {
+    setMaintenanceRekap([]);
+  };
+
   const handleHeaderSave = () => {
+    if (activeTab === 'ruangan') {
+      handleSaveRoomRecord();
+      return;
+    }
+    if (activeTab === 'farmasi') {
+      handleSavePharmacyRecord();
+      return;
+    }
+    if (activeTab === 'maintenance') {
+      handleSaveMaintenanceRecord();
+      return;
+    }
     if (activeTab === 'delegasi') {
       handleSaveDelegasiRekap();
       return;
@@ -2536,32 +2442,12 @@ export default function App() {
       handleSaveSupervisiRecord();
       return;
     }
-    if (activeTab === 'suhu') {
-      handleSaveSuhuRecord();
-      return;
-    }
-    if (activeTab === 'bsc') {
-      handleSaveBscRecord();
-      return;
-    }
     if (activeTab === 'kunci') {
       handleSaveKunciRecord();
       return;
     }
     try {
-      if (activeTab === 'ruangan') {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ rows, meta }));
-      } else if (activeTab === 'farmasi') {
-        localStorage.setItem(
-          PHARMACY_STORAGE_KEY,
-          JSON.stringify({ rows: pharmacyRows, meta: pharmacyMeta })
-        );
-      } else if (activeTab === 'maintenance') {
-        localStorage.setItem(
-          MAINTENANCE_STORAGE_KEY,
-          JSON.stringify({ rows: maintenanceRows, meta: maintenanceMeta })
-        );
-      } else if (activeTab === 'rkk') {
+      if (activeTab === 'rkk') {
         localStorage.setItem(RKK_STORAGE_KEY, JSON.stringify(rkkData));
       }
     } catch {
@@ -2619,12 +2505,6 @@ export default function App() {
         setSupervisiData(sample);
         setActiveSupervisiItemId(sample.items[0]?.id ?? null);
       }
-    } else if (activeTab === 'suhu') {
-      setSuhuData(buildSuhuSampleData());
-      setSelectedSuhuDay(1);
-    } else if (activeTab === 'bsc') {
-      setBscData(buildBscSampleData());
-      setSelectedBscDay(1);
     } else if (activeTab === 'kunci') {
       setKunciData(buildKunciSampleData());
       setSelectedKunciDay(16);
@@ -2672,12 +2552,6 @@ export default function App() {
         setSupervisiData(fresh);
         setActiveSupervisiItemId(fresh.items[0]?.id ?? null);
       }
-    } else if (activeTab === 'suhu') {
-      setSuhuData(createEmptySuhuData());
-      setSelectedSuhuDay(1);
-    } else if (activeTab === 'bsc') {
-      setBscData(createEmptyBscData());
-      setSelectedBscDay(1);
     } else if (activeTab === 'kunci') {
       setKunciData(createEmptyKunciData());
       setSelectedKunciDay(1);
@@ -2711,10 +2585,6 @@ export default function App() {
         await exportPharmacyFormToPdf(pharmacyRows, pharmacyMeta);
       } else if (activeTab === 'supervisi') {
         await exportSupervisiFormToPdf(currentSupervisiData, supervisiMode);
-      } else if (activeTab === 'suhu') {
-        await exportSuhuFormToPdf(suhuData);
-      } else if (activeTab === 'bsc') {
-        await exportBscFormToPdf(bscData);
       } else if (activeTab === 'kunci') {
         await exportKunciFormToPdf(kunciData, selectedKunciDay, kunciPageScope);
       } else if (activeTab === 'maintenance') {
@@ -2738,10 +2608,6 @@ export default function App() {
     try {
       if (activeTab === 'supervisi') {
         await exportSupervisiFormToWord(currentSupervisiData, supervisiMode);
-      } else if (activeTab === 'suhu') {
-        await exportSuhuFormToWord(suhuData);
-      } else if (activeTab === 'bsc') {
-        await exportBscFormToWord(bscData);
       } else if (activeTab === 'kunci') {
         await exportKunciFormToWord(kunciData, selectedKunciDay, kunciPageScope);
       } else if (activeTab === 'rkk') {
@@ -2766,17 +2632,13 @@ export default function App() {
         ? String(pharmacyRows.length)
         : activeTab === 'supervisi'
           ? `${currentSupervisiData.items.filter((i) => i.hasil !== '').length}/${currentSupervisiData.items.length}`
-          : activeTab === 'suhu'
-            ? `${countFilledSuhuSlots(suhuData)}/93`
-            : activeTab === 'bsc'
-              ? `${countFilledBscSlots(bscData)}/31`
-              : activeTab === 'kunci'
-                ? `${countFilledKunciSlots(kunciData)}/${getTotalKunciSlots(kunciData)}`
-                : activeTab === 'rkk'
-                  ? `${Object.keys(rkkData.answers).length}/${RKK_TOTAL_QUESTIONS}`
-                  : activeTab === 'delegasi'
-                    ? '1'
-                    : String(maintenanceRows.length);
+          : activeTab === 'kunci'
+            ? `${countFilledKunciSlots(kunciData)}/${getTotalKunciSlots(kunciData)}`
+            : activeTab === 'rkk'
+              ? `${Object.keys(rkkData.answers).length}/${RKK_TOTAL_QUESTIONS}`
+              : activeTab === 'delegasi'
+                ? '1'
+                : String(maintenanceRows.length);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F3F5F7] text-slate-900">
@@ -2867,44 +2729,43 @@ export default function App() {
             type="button"
             onClick={handleHeaderSave}
             title={
-              activeTab === 'delegasi'
-                ? 'Simpan data delegasi cuti ke Rekap & kurangi jatah cuti'
-                : activeTab === 'supervisi'
-                  ? 'Simpan data supervisi ke daftar Tersimpan'
-                  : activeTab === 'suhu'
-                    ? 'Simpan data pemantauan suhu ke arsip Tersimpan'
-                    : activeTab === 'bsc'
-                      ? 'Simpan data pemantauan tekanan BSC ke arsip Tersimpan'
-                      : activeTab === 'kunci'
-                        ? 'Simpan data serah terima kunci narkotika ke arsip Tersimpan'
-                        : 'Simpan data formulir di perangkat ini'
+              activeTab === 'ruangan'
+                ? 'Simpan laporan Temuan Ruangan ke rekapan'
+                : activeTab === 'farmasi'
+                  ? 'Simpan laporan Temuan Depo Farmasi ke rekapan'
+                  : activeTab === 'maintenance'
+                    ? 'Simpan laporan Maintenance ke rekapan'
+                    : activeTab === 'delegasi'
+                      ? 'Simpan data delegasi cuti ke Rekap & kurangi jatah cuti'
+                      : activeTab === 'supervisi'
+                        ? 'Simpan data supervisi ke daftar Tersimpan'
+                        : activeTab === 'kunci'
+                          ? 'Simpan data serah terima kunci narkotika ke arsip Tersimpan'
+                          : 'Simpan data formulir di perangkat ini'
             }
             className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {headerSavedToast &&
-            activeTab !== 'delegasi' &&
-            activeTab !== 'supervisi' &&
-            activeTab !== 'suhu' &&
-            activeTab !== 'bsc' &&
-            activeTab !== 'kunci' ? (
+            {headerSavedToast && activeTab === 'rkk' ? (
               <Check className="w-4 h-4 text-emerald-700" />
             ) : (
               <Save className="w-4 h-4 text-emerald-700" />
             )}
             <span>
-              {activeTab === 'delegasi'
-                ? `Simpan (${delegasiRekap.length})`
-                : activeTab === 'supervisi'
-                  ? `Simpan (${supervisiRekap.length})`
-                  : activeTab === 'suhu'
-                    ? `Simpan (${suhuRekap.length})`
-                    : activeTab === 'bsc'
-                      ? `Simpan (${bscRekap.length})`
-                      : activeTab === 'kunci'
-                        ? `Simpan (${kunciRekap.length})`
-                        : headerSavedToast
-                          ? 'Tersimpan'
-                          : 'Simpan'}
+              {activeTab === 'ruangan'
+                ? `Simpan (${roomRekap.length})`
+                : activeTab === 'farmasi'
+                  ? `Simpan (${pharmacyRekap.length})`
+                  : activeTab === 'maintenance'
+                    ? `Simpan (${maintenanceRekap.length})`
+                    : activeTab === 'delegasi'
+                      ? `Simpan (${delegasiRekap.length})`
+                      : activeTab === 'supervisi'
+                        ? `Simpan (${supervisiRekap.length})`
+                        : activeTab === 'kunci'
+                          ? `Simpan (${kunciRekap.length})`
+                          : headerSavedToast
+                            ? 'Tersimpan'
+                            : 'Simpan'}
             </span>
           </button>
           <button
@@ -2917,8 +2778,6 @@ export default function App() {
             <span className="hidden sm:inline">Cetak</span>
           </button>
           {(activeTab === 'supervisi' ||
-            activeTab === 'suhu' ||
-            activeTab === 'bsc' ||
             activeTab === 'kunci' ||
             activeTab === 'maintenance' ||
             activeTab === 'rkk' ||
@@ -3168,6 +3027,8 @@ export default function App() {
                       rows={rows}
                       meta={meta}
                       activeRowId={activeRowId}
+                      savedRecords={roomRekap}
+                      saveNotice={roomSaveNotice}
                       onSelectRow={setActiveRowId}
                       onUpdateMeta={handleUpdateMeta}
                       onAddRow={handleAddRow}
@@ -3176,6 +3037,11 @@ export default function App() {
                       onDuplicateRow={handleDuplicateRow}
                       onMoveRow={handleMoveRow}
                       onCopySignatureFromPrevious={handleCopySignatureFromPrevious}
+                      onSaveRecord={handleSaveRoomRecord}
+                      onLoadSavedRecord={handleLoadRoomRecord}
+                      onDeleteSavedRecord={handleDeleteRoomRecord}
+                      onClearAllSaved={handleClearAllRoomRekap}
+                      onPrint={handlePrint}
                     />
                   </div>
                 ) : activeTab === 'farmasi' ? (
@@ -3193,6 +3059,8 @@ export default function App() {
                       rows={pharmacyRows}
                       meta={pharmacyMeta}
                       activeRowId={activePharmacyRowId}
+                      savedRecords={pharmacyRekap}
+                      saveNotice={pharmacySaveNotice}
                       onSelectRow={setActivePharmacyRowId}
                       onUpdateMeta={handleUpdatePharmacyMeta}
                       onAddRow={handleAddPharmacyRow}
@@ -3200,6 +3068,11 @@ export default function App() {
                       onDeleteRow={handleDeletePharmacyRow}
                       onDuplicateRow={handleDuplicatePharmacyRow}
                       onMoveRow={handleMovePharmacyRow}
+                      onSaveRecord={handleSavePharmacyRecord}
+                      onLoadSavedRecord={handleLoadPharmacyRecord}
+                      onDeleteSavedRecord={handleDeletePharmacyRecord}
+                      onClearAllSaved={handleClearAllPharmacyRekap}
+                      onPrint={handlePrint}
                     />
                   </div>
                 ) : activeTab === 'supervisi' ? (
@@ -3231,58 +3104,6 @@ export default function App() {
                       onLoadSavedRecord={handleLoadSupervisiRecord}
                       onDeleteSavedRecord={handleDeleteSupervisiRecord}
                       onClearAllSaved={handleClearAllSupervisiRekap}
-                      onPrint={handlePrint}
-                    />
-                  </div>
-                ) : activeTab === 'suhu' ? (
-                  <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-6">
-                    <div className="mb-5 pb-4 border-b border-slate-200">
-                      <h1 className="text-xl font-bold text-slate-950 tracking-tight">
-                        Check List Temperatur Ruangan dan Kelembaban
-                      </h1>
-                      <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                        Pilih tanggal dan shift (P/S/M) atau klik langsung sel pada grafik A4 Landscape untuk memberi penanda titik (●) suhu &amp; kelembaban.
-                      </p>
-                    </div>
-
-                    <SuhuFormEditor
-                      data={suhuData}
-                      selectedDay={selectedSuhuDay}
-                      savedRecords={suhuRekap}
-                      saveNotice={suhuSaveNotice}
-                      onSelectDay={setSelectedSuhuDay}
-                      onUpdateData={handleUpdateSuhuData}
-                      onUpdateShift={handleUpdateSuhuShift}
-                      onSaveRecord={handleSaveSuhuRecord}
-                      onLoadSavedRecord={handleLoadSuhuRecord}
-                      onDeleteSavedRecord={handleDeleteSuhuRecord}
-                      onClearAllSaved={handleClearAllSuhuRekap}
-                      onPrint={handlePrint}
-                    />
-                  </div>
-                ) : activeTab === 'bsc' ? (
-                  <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-4 sm:p-6">
-                    <div className="mb-5 pb-4 border-b border-slate-200">
-                      <h1 className="text-xl font-bold text-slate-950 tracking-tight">
-                        Pemantauan Tekanan Udara BSC
-                      </h1>
-                      <p className="text-xs sm:text-sm text-slate-600 mt-1">
-                        Pilih tanggal untuk Shift Pagi (P) atau klik langsung sel pada grafik A4 Landscape untuk memberi penanda titik (●) tekanan udara BSC (Pa).
-                      </p>
-                    </div>
-
-                    <BscFormEditor
-                      data={bscData}
-                      selectedDay={selectedBscDay}
-                      savedRecords={bscRekap}
-                      saveNotice={bscSaveNotice}
-                      onSelectDay={setSelectedBscDay}
-                      onUpdateData={handleUpdateBscData}
-                      onUpdateShift={handleUpdateBscShift}
-                      onSaveRecord={handleSaveBscRecord}
-                      onLoadSavedRecord={handleLoadBscRecord}
-                      onDeleteSavedRecord={handleDeleteBscRecord}
-                      onClearAllSaved={handleClearAllBscRekap}
                       onPrint={handlePrint}
                     />
                   </div>
@@ -3329,6 +3150,8 @@ export default function App() {
                       rows={maintenanceRows}
                       meta={maintenanceMeta}
                       activeRowId={activeMaintenanceRowId}
+                      savedRecords={maintenanceRekap}
+                      saveNotice={maintenanceSaveNotice}
                       onSelectRow={setActiveMaintenanceRowId}
                       onUpdateMeta={handleUpdateMaintenanceMeta}
                       onAddRow={handleAddMaintenanceRow}
@@ -3336,6 +3159,11 @@ export default function App() {
                       onDeleteRow={handleDeleteMaintenanceRow}
                       onDuplicateRow={handleDuplicateMaintenanceRow}
                       onMoveRow={handleMoveMaintenanceRow}
+                      onSaveRecord={handleSaveMaintenanceRecord}
+                      onLoadSavedRecord={handleLoadMaintenanceRecord}
+                      onDeleteSavedRecord={handleDeleteMaintenanceRecord}
+                      onClearAllSaved={handleClearAllMaintenanceRekap}
+                      onPrint={handlePrint}
                     />
                   </div>
                 ) : activeTab === 'rkk' ? (
@@ -3404,9 +3232,7 @@ export default function App() {
                   <span className="font-semibold text-slate-800 whitespace-nowrap">
                     {activeTab === 'delegasi'
                       ? 'Pratinjau A5 Portrait'
-                      : activeTab === 'suhu' || activeTab === 'bsc'
-                        ? 'Pratinjau A4 Landscape'
-                        : 'Pratinjau A4'}
+                      : 'Pratinjau A4'}
                   </span>
                   <span className="text-slate-400" aria-hidden="true">
                     ·
@@ -3500,24 +3326,6 @@ export default function App() {
                     onSelectItem={handleSelectRowFromPreview}
                     zoom={zoom}
                   />
-                ) : activeTab === 'suhu' ? (
-                  <SuhuDocumentPreview
-                    data={suhuData}
-                    selectedDay={selectedSuhuDay}
-                    zoom={zoom}
-                    onSelectDay={setSelectedSuhuDay}
-                    onUpdateData={handleUpdateSuhuData}
-                    onUpdateShift={handleUpdateSuhuShift}
-                  />
-                ) : activeTab === 'bsc' ? (
-                  <BscDocumentPreview
-                    data={bscData}
-                    selectedDay={selectedBscDay}
-                    zoom={zoom}
-                    onSelectDay={setSelectedBscDay}
-                    onUpdateData={handleUpdateBscData}
-                    onUpdateShift={handleUpdateBscShift}
-                  />
                 ) : activeTab === 'kunci' ? (
                   <KunciDocumentPreview
                     data={kunciData}
@@ -3572,17 +3380,13 @@ export default function App() {
                       ? supervisiMode === 'depo'
                         ? 'Supervisi Depo Farmasi'
                         : 'Supervisi Apoteker Ruangan'
-                      : activeTab === 'suhu'
-                        ? 'Check List Temperatur & Kelembaban'
-                        : activeTab === 'bsc'
-                          ? 'Pemantauan Tekanan Udara BSC'
-                          : activeTab === 'kunci'
-                            ? 'Serah Terima Kunci Narkotika'
-                            : activeTab === 'rkk'
-                              ? 'Rincian Kewenangan Klinis (RKK)'
-                              : activeTab === 'delegasi'
-                                ? 'Surat Pendelegasian Tugas'
-                                : 'Laporan Maintenance'}
+                      : activeTab === 'kunci'
+                        ? 'Serah Terima Kunci Narkotika'
+                        : activeTab === 'rkk'
+                          ? 'Rincian Kewenangan Klinis (RKK)'
+                          : activeTab === 'delegasi'
+                            ? 'Surat Pendelegasian Tugas'
+                            : 'Laporan Maintenance'}
                 ?
               </h3>
               <p className="text-sm text-slate-600 mt-1">
@@ -3590,15 +3394,11 @@ export default function App() {
                   ? 'Semua isian identitas dan tanda ceklis M/DS/TA/TK pada formulir RKK akan dikosongkan.'
                   : activeTab === 'supervisi'
                     ? 'Semua isian unit, petugas, jawaban YA/TIDAK, catatan, foto, dan tanda tangan pada formulir Supervisi akan dikosongkan.'
-                    : activeTab === 'suhu'
-                      ? 'Semua nilai suhu, kelembaban, inisial, paraf, catatan, dan penanda titik (●) pada lembar pemantauan bulan ini akan dikosongkan.'
-                      : activeTab === 'bsc'
-                        ? 'Semua nilai tekanan udara BSC, inisial, paraf, catatan, dan penanda titik (●) pada lembar pemantauan bulan ini akan dikosongkan.'
-                        : activeTab === 'kunci'
-                          ? 'Semua isian Depo Farmasi, nama petugas, tanda tangan/paraf, dan keterangan serah terima kunci pada bulan ini akan dikosongkan.'
-                          : activeTab === 'delegasi'
-                            ? 'Semua isian dan tanda tangan pada Surat Pendelegasian Tugas akan dikosongkan kembali ke template awal.'
-                            : 'Semua baris data, foto, dan tanda tangan pada tab aktif saat ini akan dihapus dan dikembalikan ke 1 baris kosong.'}
+                    : activeTab === 'kunci'
+                      ? 'Semua isian Depo Farmasi, nama petugas, tanda tangan/paraf, dan keterangan serah terima kunci pada bulan ini akan dikosongkan.'
+                      : activeTab === 'delegasi'
+                        ? 'Semua isian dan tanda tangan pada Surat Pendelegasian Tugas akan dikosongkan kembali ke template awal.'
+                        : 'Semua baris data, foto, dan tanda tangan pada tab aktif saat ini akan dihapus dan dikembalikan ke 1 baris kosong.'}
               </p>
             </div>
             <div className="flex items-center justify-end gap-2.5 pt-2">

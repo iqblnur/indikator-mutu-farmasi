@@ -28,7 +28,7 @@ import {
   KUNCI_SHIFT_SCHEDULE_LINE,
 } from '../data/kunciData';
 import { DEFAULT_RKK_MASTER_STAFF } from '../data/rkkMasterData';
-import { INDONESIAN_MONTHS } from '../data/suhuData';
+import { INDONESIAN_MONTHS } from '../utils/dateFormat';
 import {
   KunciFormData,
   KunciHandoverEntry,

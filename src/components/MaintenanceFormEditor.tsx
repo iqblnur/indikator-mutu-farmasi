@@ -14,8 +14,10 @@ import {
   DateFormatOption,
   MaintenanceMeta,
   MaintenanceRow,
+  MaintenanceSavedRecord,
 } from '../types/form';
 import { formatIndonesianDate } from '../utils/dateFormat';
+import { RekapArchiveBar } from './RekapArchiveBar';
 import { RowPhotoUploader } from './RowPhotoUploader';
 import { SignaturePad } from './SignaturePad';
 
@@ -23,6 +25,8 @@ interface MaintenanceFormEditorProps {
   rows: MaintenanceRow[];
   meta: MaintenanceMeta;
   activeRowId: string | null;
+  savedRecords: MaintenanceSavedRecord[];
+  saveNotice: string | null;
   onSelectRow: (id: string) => void;
   onUpdateMeta: (partial: Partial<MaintenanceMeta>) => void;
   onAddRow: () => void;
@@ -30,6 +34,11 @@ interface MaintenanceFormEditorProps {
   onDeleteRow: (id: string) => void;
   onDuplicateRow: (id: string) => void;
   onMoveRow: (index: number, direction: 'up' | 'down') => void;
+  onSaveRecord: () => void;
+  onLoadSavedRecord: (id: string, andPrint?: boolean) => void;
+  onDeleteSavedRecord: (id: string) => void;
+  onClearAllSaved: () => void;
+  onPrint: () => void;
 }
 
 const PHARMACY_UNIT_SUGGESTIONS = [
@@ -47,6 +56,8 @@ export function MaintenanceFormEditor({
   rows,
   meta,
   activeRowId,
+  savedRecords,
+  saveNotice,
   onSelectRow,
   onUpdateMeta,
   onAddRow,
@@ -54,11 +65,43 @@ export function MaintenanceFormEditor({
   onDeleteRow,
   onDuplicateRow,
   onMoveRow,
+  onSaveRecord,
+  onLoadSavedRecord,
+  onDeleteSavedRecord,
+  onClearAllSaved,
+  onPrint,
 }: MaintenanceFormEditorProps) {
   const [showDocSettings, setShowDocSettings] = useState(false);
 
+  const totalPhotos = rows.reduce((sum, r) => sum + (r.photos?.length ?? 0), 0);
+
   return (
     <div className="space-y-5 pb-10">
+      <RekapArchiveBar
+        sectionLabel="Rekapan Laporan Maintenance"
+        modalTitle="Rekapan Laporan Maintenance"
+        modalDescription="Pilih arsip laporan maintenance yang pernah disimpan untuk dimuat kembali atau langsung dicetak."
+        emptyLabel="Belum ada rekapan Laporan Maintenance yang disimpan."
+        searchPlaceholder="Cari judul, depo/unit farmasi, petugas, atau tanggal..."
+        statusSummary={`${rows.length} laporan · ${totalPhotos} foto dokumentasi pada lembar aktif`}
+        items={savedRecords.map((rec) => ({
+          id: rec.id,
+          title: rec.title,
+          subtitleLine: rec.picName
+            ? `${rec.summaryUnits} · Petugas: ${rec.picName}`
+            : rec.summaryUnits,
+          metaLine: `Tanggal: ${rec.dateRange} · ${rec.rowCount} laporan · ${rec.photoCount} foto`,
+          savedAt: rec.savedAt,
+          searchText: `${rec.picName} ${rec.dateRange} ${rec.summaryUnits}`,
+        }))}
+        saveNotice={saveNotice}
+        onSave={onSaveRecord}
+        onLoad={onLoadSavedRecord}
+        onDelete={onDeleteSavedRecord}
+        onClearAll={onClearAllSaved}
+        onPrint={onPrint}
+      />
+
       {/* Pengaturan Judul & Format Tanggal */}
       <section className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <button

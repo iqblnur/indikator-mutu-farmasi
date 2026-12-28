@@ -10,7 +10,7 @@ import {
   getDaysInMonth,
   getIndonesianMonthIndex,
   INDONESIAN_MONTHS,
-} from './suhuData';
+} from '../utils/dateFormat';
 
 export const KUNCI_DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 

@@ -15,7 +15,6 @@ import {
   WidthType,
 } from 'docx';
 import {
-  BscFormData,
   DelegasiCutiData,
   KunciFormData,
   KunciPageScope,
@@ -25,7 +24,6 @@ import {
   RkkOption,
   SupervisiFormData,
   SupervisiMode,
-  SuhuFormData,
 } from '../types/form';
 import { RKK_OPTION_DEFINITIONS, RKK_SECTIONS } from '../data/rkkQuestions';
 import {
@@ -34,15 +32,6 @@ import {
   getSupervisiUnitFieldLabel,
 } from '../data/supervisiQuestions';
 import {
-  BSC_DAYS,
-  BSC_PRESSURE_BANDS,
-  BSC_SHIFT_META,
-  BSC_SHIFTS,
-  getBscPressureYPct,
-  isBscPressureOutOfRange,
-  loadBscKopLogos,
-} from '../data/bscData';
-import {
   createEmptyKunciDayRecord,
   getIndonesianWeekdayName,
   getKunciWeekChunks,
@@ -50,17 +39,6 @@ import {
   KUNCI_HANDOVERS,
   KUNCI_SHIFT_SCHEDULE_LINE,
 } from '../data/kunciData';
-import {
-  isHumidityOutOfRange,
-  isTempOutOfRange,
-  loadRsbaLogoDataUrl,
-  parseNumericValue,
-  SUHU_DAYS,
-  SUHU_HUMIDITY_ROWS,
-  SUHU_SHIFTS,
-  SUHU_TEMP_ROWS,
-  wrapSuhuCatatanLines,
-} from '../data/suhuData';
 import { formatIndonesianDate, getTodayIsoDate } from './dateFormat';
 
 const KOP_IMAGE_SRC = '/assets/aistudio/KOP_BAYU_ASIH.PDF_7f8b2939.png';
@@ -1534,7 +1512,8 @@ function buildDelegasiFormBlocks(
     nip: string,
     nipPrefix: string,
     largeSingleLine: boolean = false,
-    targetHalfPt?: number
+    targetHalfPt?: number,
+    showNip: boolean = true
   ): Paragraph[] => {
     const blankLine = compact
       ? '___________________________'
@@ -1570,7 +1549,7 @@ function buildDelegasiFormBlocks(
               : smallSize
           : smallSize;
 
-    return [
+    const paras: Paragraph[] = [
       new Paragraph({
         alignment: AlignmentType.CENTER,
         children: [
@@ -1583,18 +1562,25 @@ function buildDelegasiFormBlocks(
           }),
         ],
       }),
-      new Paragraph({
-        alignment: AlignmentType.CENTER,
-        spacing: { before: 25 },
-        children: [
-          new TextRun({
-            text: nipDisplay,
-            size: smallSize,
-            font: 'Calibri',
-          }),
-        ],
-      }),
     ];
+
+    if (showNip) {
+      paras.push(
+        new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 25 },
+          children: [
+            new TextRun({
+              text: nipDisplay,
+              size: smallSize,
+              font: 'Calibri',
+            }),
+          ],
+        })
+      );
+    }
+
+    return paras;
   };
 
   const buildTopSignatureCell = (
@@ -1672,7 +1658,16 @@ function buildDelegasiFormBlocks(
       );
     }
 
-    paras.push(...buildBracketSignatureParagraphs(name, nip, nipPrefix, true));
+    paras.push(
+      ...buildBracketSignatureParagraphs(
+        name,
+        nip,
+        nipPrefix,
+        true,
+        undefined,
+        false
+      )
+    );
     return paras;
   };
 
@@ -1987,19 +1982,38 @@ function buildDelegasiFormBlocks(
         }),
       ],
     }),
-    new Paragraph({
-      spacing: {
-        before: compact ? 250 : 420,
-        after: compact ? 60 : 100,
-      },
-      children: [],
-    }),
+    ...(data.mengetahuiSignatureDataUrl
+      ? [
+          new Paragraph({
+            alignment: AlignmentType.CENTER,
+            spacing: { after: 30 },
+            children: [
+              new ImageRun({
+                data: dataUrlToUint8Array(data.mengetahuiSignatureDataUrl),
+                transformation: compact
+                  ? { width: 92, height: 37 }
+                  : { width: 130, height: 52 },
+                type: 'png',
+              }),
+            ],
+          }),
+        ]
+      : [
+          new Paragraph({
+            spacing: {
+              before: compact ? 250 : 420,
+              after: compact ? 60 : 100,
+            },
+            children: [],
+          }),
+        ]),
     ...buildBracketSignatureParagraphs(
       data.mengetahuiNama,
       data.mengetahuiNip,
       'NIP :',
       false,
-      22
+      22,
+      true
     ),
   ];
 
@@ -2666,1028 +2680,6 @@ export async function exportSupervisiFormToWord(
 
   const blob = await Packer.toBlob(doc);
   const filename = buildSupervisiWordFilename(data, mode);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-  return filename;
-}
-
-export function buildSuhuWordFilename(data: SuhuFormData): string {
-  const unitPart = sanitizeFilenamePart(data.namaRuangan);
-  const bulanPart = sanitizeFilenamePart(data.bulan);
-  const tahunPart = sanitizeFilenamePart(data.tahun);
-  const period = [bulanPart, tahunPart].filter(Boolean).join('_');
-  const parts = ['PEMANTAUAN_SUHU', unitPart, period].filter(Boolean);
-  return `${parts.join('_')}.docx`;
-}
-
-function loadRawImageElement(src: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = src;
-  });
-}
-
-async function renderSuhuSheetToPngBytes(
-  data: SuhuFormData
-): Promise<{ bytes: Uint8Array; width: number; height: number }> {
-  // High-DPI canvas matching A4 Landscape aspect (297 x 210 mm)
-  const W = 2376;
-  const H = 1680;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Canvas 2D context unavailable');
-  }
-
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, W, H);
-
-  const scale = 8; // 1 mm = 8 px
-  const mm = (val: number) => val * scale;
-
-  const pageWidthMm = 297;
-  const marginXMm = 7.5;
-  const contentWidthMm = pageWidthMm - marginXMm * 2; // 282mm
-
-  // 1. Header
-  const logo = await loadRsbaLogoDataUrl();
-  const topYMm = 5.5;
-  let textStartXMm = marginXMm + 14;
-  if (logo && logo.width > 0 && logo.height > 0) {
-    const logoImg = await loadRawImageElement(logo.dataUrl);
-    if (logoImg) {
-      const logoHMm = 11.5;
-      const logoWMm = (logoHMm * logo.width) / logo.height;
-      ctx.drawImage(
-        logoImg,
-        mm(marginXMm + 1),
-        mm(topYMm),
-        mm(logoWMm),
-        mm(logoHMm)
-      );
-      textStartXMm = marginXMm + logoWMm + 3;
-    }
-  }
-
-  const rsbaCenterX = mm(textStartXMm + 34);
-  ctx.fillStyle = '#0f172a';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.font = `bold ${mm(2.9)}px Arial, sans-serif`;
-  ctx.fillText('RSUD " BAYU ASIH "', rsbaCenterX, mm(topYMm + 3.4));
-  ctx.font = `bold ${mm(2.25)}px Arial, sans-serif`;
-  ctx.fillText(
-    'Jl. Veteran No.39 Telp. (0264) 200100-202215 Fax. 202215',
-    rsbaCenterX,
-    mm(topYMm + 6.8)
-  );
-  ctx.font = `bold ${mm(2.45)}px Arial, sans-serif`;
-  ctx.fillText('PURWAKARTA 41115', rsbaCenterX, mm(topYMm + 10.2));
-
-  if (data.namaRuangan.trim()) {
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#334155';
-    ctx.font = `bold ${mm(2.45)}px Arial, sans-serif`;
-    ctx.fillText(
-      `UNIT / RUANGAN : ${data.namaRuangan.trim().toUpperCase()}`,
-      mm(pageWidthMm - marginXMm),
-      mm(topYMm + 4.2)
-    );
-  }
-
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#0f172a';
-  ctx.font = `bold ${mm(3.35)}px Arial, sans-serif`;
-  ctx.fillText(
-    'CHECK LIST TEMPERATUR RUANGAN DAN KELEMBABAN',
-    mm(marginXMm + contentWidthMm * 0.62),
-    mm(topYMm + 10.6)
-  );
-
-  // 2. Grid 94 Kolom
-  const gridStartYMm = 19;
-  const labelWMm = 12.5;
-  const dataWMm = contentWidthMm - labelWMm;
-  const colWMm = dataWMm / 93;
-  const dayWMm = colWMm * 3;
-
-  const tanggalHMm = 4.0;
-  const psmHMm = 3.5;
-  const subHeadHMm = 3.7;
-  const tempRowHMm = 3.2;
-  const humRowHMm = 3.2;
-  const iniRowHMm = 5.2;
-  const parafRowHMm = 5.2;
-
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.4;
-
-  // Header Tanggal & 1..31 + P S M
-  ctx.strokeRect(
-    mm(marginXMm),
-    mm(gridStartYMm),
-    mm(labelWMm),
-    mm(tanggalHMm + psmHMm)
-  );
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#0f172a';
-  ctx.font = `bold ${mm(2.25)}px Arial, sans-serif`;
-  ctx.fillText(
-    'Tanggal',
-    mm(marginXMm + labelWMm / 2),
-    mm(gridStartYMm + (tanggalHMm + psmHMm) / 2)
-  );
-
-  SUHU_DAYS.forEach((day, dayIdx) => {
-    const dxMm = marginXMm + labelWMm + dayIdx * dayWMm;
-    ctx.strokeRect(mm(dxMm), mm(gridStartYMm), mm(dayWMm), mm(tanggalHMm));
-    ctx.font = `bold ${mm(2.15)}px Arial, sans-serif`;
-    ctx.fillText(
-      String(day),
-      mm(dxMm + dayWMm / 2),
-      mm(gridStartYMm + tanggalHMm / 2)
-    );
-
-    SUHU_SHIFTS.forEach((shift, shiftIdx) => {
-      const sxMm = dxMm + shiftIdx * colWMm;
-      ctx.strokeRect(
-        mm(sxMm),
-        mm(gridStartYMm + tanggalHMm),
-        mm(colWMm),
-        mm(psmHMm)
-      );
-      ctx.font = `bold ${mm(1.85)}px Arial, sans-serif`;
-      ctx.fillText(
-        shift,
-        mm(sxMm + colWMm / 2),
-        mm(gridStartYMm + tanggalHMm + psmHMm / 2)
-      );
-    });
-  });
-
-  // Sub-header °C | TEMPERATUR RUANGAN
-  let curYMm = gridStartYMm + tanggalHMm + psmHMm;
-  ctx.strokeRect(mm(marginXMm), mm(curYMm), mm(labelWMm), mm(subHeadHMm));
-  ctx.strokeRect(
-    mm(marginXMm + labelWMm),
-    mm(curYMm),
-    mm(dataWMm),
-    mm(subHeadHMm)
-  );
-  ctx.font = `bold ${mm(2.3)}px Arial, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.fillText('°C', mm(marginXMm + labelWMm / 2), mm(curYMm + subHeadHMm / 2));
-  ctx.textAlign = 'left';
-  ctx.fillText(
-    'TEMPERATUR RUANGAN',
-    mm(marginXMm + labelWMm + 1.5),
-    mm(curYMm + subHeadHMm / 2)
-  );
-  curYMm += subHeadHMm;
-
-  // Grid Temperatur 36..14
-  const tempGridTopYMm = curYMm;
-  SUHU_TEMP_ROWS.forEach((temp, rIdx) => {
-    const ryMm = tempGridTopYMm + rIdx * tempRowHMm;
-    if (isTempOutOfRange(temp)) {
-      ctx.fillStyle = '#bfbfbf';
-      ctx.fillRect(mm(marginXMm), mm(ryMm), mm(contentWidthMm), mm(tempRowHMm));
-    }
-    ctx.strokeRect(mm(marginXMm), mm(ryMm), mm(labelWMm), mm(tempRowHMm));
-    ctx.fillStyle = '#0f172a';
-    ctx.textAlign = 'center';
-    ctx.font = `normal ${mm(2.15)}px Arial, sans-serif`;
-    ctx.fillText(
-      String(temp),
-      mm(marginXMm + labelWMm / 2),
-      mm(ryMm + tempRowHMm / 2)
-    );
-
-    for (let c = 0; c < 93; c++) {
-      ctx.strokeRect(
-        mm(marginXMm + labelWMm + c * colWMm),
-        mm(ryMm),
-        mm(colWMm),
-        mm(tempRowHMm)
-      );
-    }
-  });
-  curYMm = tempGridTopYMm + SUHU_TEMP_ROWS.length * tempRowHMm;
-
-  // Sub-header % | KELEMBABAN RUANGAN
-  ctx.strokeRect(mm(marginXMm), mm(curYMm), mm(labelWMm), mm(subHeadHMm));
-  ctx.strokeRect(
-    mm(marginXMm + labelWMm),
-    mm(curYMm),
-    mm(dataWMm),
-    mm(subHeadHMm)
-  );
-  ctx.fillStyle = '#0f172a';
-  ctx.font = `bold ${mm(2.3)}px Arial, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.fillText('%', mm(marginXMm + labelWMm / 2), mm(curYMm + subHeadHMm / 2));
-  ctx.textAlign = 'left';
-  ctx.fillText(
-    'KELEMBABAN RUANGAN',
-    mm(marginXMm + labelWMm + 1.5),
-    mm(curYMm + subHeadHMm / 2)
-  );
-  curYMm += subHeadHMm;
-
-  // Grid Kelembaban 90..20
-  const humGridTopYMm = curYMm;
-  SUHU_HUMIDITY_ROWS.forEach((hum, rIdx) => {
-    const ryMm = humGridTopYMm + rIdx * humRowHMm;
-    if (isHumidityOutOfRange(hum)) {
-      ctx.fillStyle = '#bfbfbf';
-      ctx.fillRect(mm(marginXMm), mm(ryMm), mm(contentWidthMm), mm(humRowHMm));
-    }
-    ctx.strokeRect(mm(marginXMm), mm(ryMm), mm(labelWMm), mm(humRowHMm));
-    ctx.fillStyle = '#0f172a';
-    ctx.textAlign = 'center';
-    ctx.font = `normal ${mm(2.15)}px Arial, sans-serif`;
-    ctx.fillText(
-      String(hum),
-      mm(marginXMm + labelWMm / 2),
-      mm(ryMm + humRowHMm / 2)
-    );
-
-    for (let c = 0; c < 93; c++) {
-      ctx.strokeRect(
-        mm(marginXMm + labelWMm + c * colWMm),
-        mm(ryMm),
-        mm(colWMm),
-        mm(humRowHMm)
-      );
-    }
-  });
-  curYMm = humGridTopYMm + SUHU_HUMIDITY_ROWS.length * humRowHMm;
-
-  // Baris Inisial & Paraf
-  const iniTopYMm = curYMm;
-  const parafTopYMm = iniTopYMm + iniRowHMm;
-  ctx.strokeRect(mm(marginXMm), mm(iniTopYMm), mm(labelWMm), mm(iniRowHMm));
-  ctx.strokeRect(mm(marginXMm), mm(parafTopYMm), mm(labelWMm), mm(parafRowHMm));
-  ctx.fillStyle = '#0f172a';
-  ctx.textAlign = 'center';
-  ctx.font = `bold ${mm(2.2)}px Arial, sans-serif`;
-  ctx.fillText(
-    'Inisial',
-    mm(marginXMm + labelWMm / 2),
-    mm(iniTopYMm + iniRowHMm / 2)
-  );
-  ctx.fillText(
-    'Paraf',
-    mm(marginXMm + labelWMm / 2),
-    mm(parafTopYMm + parafRowHMm / 2)
-  );
-
-  const tempPoints: { cx: number; cy: number; outOfRange: boolean }[] = [];
-  const humPoints: { cx: number; cy: number; outOfRange: boolean }[] = [];
-
-  SUHU_DAYS.forEach((day, dayIdx) => {
-    const rec = data.entries[String(day)];
-    SUHU_SHIFTS.forEach((shift, shiftIdx) => {
-      const colIdx = dayIdx * 3 + shiftIdx;
-      const sxMm = marginXMm + labelWMm + colIdx * colWMm;
-      const cx = mm(sxMm + colWMm / 2);
-
-      ctx.strokeRect(mm(sxMm), mm(iniTopYMm), mm(colWMm), mm(iniRowHMm));
-      ctx.strokeRect(mm(sxMm), mm(parafTopYMm), mm(colWMm), mm(parafRowHMm));
-
-      const entry = rec?.[shift];
-      if (!entry) return;
-
-      if (entry.inisial.trim()) {
-        ctx.fillStyle = '#0f172a';
-        ctx.font = `bold ${mm(1.6)}px Arial, sans-serif`;
-        ctx.fillText(
-          entry.inisial.trim().slice(0, 4),
-          cx,
-          mm(iniTopYMm + iniRowHMm / 2)
-        );
-      }
-
-      if (entry.paraf.trim()) {
-        ctx.fillStyle = '#0f172a';
-        ctx.font = `normal ${mm(1.9)}px Arial, sans-serif`;
-        ctx.fillText(
-          entry.paraf.trim().slice(0, 4),
-          cx,
-          mm(parafTopYMm + parafRowHMm / 2)
-        );
-      }
-
-      const parsedTemp = parseNumericValue(entry.temp);
-      if (parsedTemp !== null) {
-        const clamped = Math.min(36, Math.max(14, parsedTemp));
-        const rowFloat = 36 - clamped;
-        const cy = mm(tempGridTopYMm + (rowFloat + 0.5) * tempRowHMm);
-        tempPoints.push({ cx, cy, outOfRange: isTempOutOfRange(parsedTemp) });
-      }
-
-      const parsedHum = parseNumericValue(entry.humidity);
-      if (parsedHum !== null) {
-        const clamped = Math.min(90, Math.max(20, parsedHum));
-        const rowFloat = (90 - clamped) / 5;
-        const cy = mm(humGridTopYMm + (rowFloat + 0.5) * humRowHMm);
-        humPoints.push({ cx, cy, outOfRange: isHumidityOutOfRange(parsedHum) });
-      }
-    });
-  });
-
-  // Garis penghubung opsional
-  if (data.connectDots) {
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 3.2;
-    if (tempPoints.length > 1) {
-      ctx.beginPath();
-      ctx.moveTo(tempPoints[0].cx, tempPoints[0].cy);
-      for (let i = 1; i < tempPoints.length; i++) {
-        ctx.lineTo(tempPoints[i].cx, tempPoints[i].cy);
-      }
-      ctx.stroke();
-    }
-    if (humPoints.length > 1) {
-      ctx.beginPath();
-      ctx.moveTo(humPoints[0].cx, humPoints[0].cy);
-      for (let i = 1; i < humPoints.length; i++) {
-        ctx.lineTo(humPoints[i].cx, humPoints[i].cy);
-      }
-      ctx.stroke();
-    }
-  }
-
-  // Penanda Titik ●
-  for (const pt of [...tempPoints, ...humPoints]) {
-    ctx.beginPath();
-    ctx.arc(pt.cx, pt.cy, mm(0.95), 0, Math.PI * 2);
-    ctx.fillStyle = pt.outOfRange ? '#b91c1c' : '#0f172a';
-    ctx.fill();
-  }
-
-  // 3. Footer
-  const footerYMm = parafTopYMm + parafRowHMm + 5;
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 1.6;
-  ctx.fillStyle = '#0f172a';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'alphabetic';
-  ctx.font = `bold ${mm(2.7)}px Arial, sans-serif`;
-
-  ctx.fillText('BULAN', mm(marginXMm), mm(footerYMm));
-  ctx.fillText(':', mm(marginXMm + 14), mm(footerYMm));
-  ctx.beginPath();
-  ctx.moveTo(mm(marginXMm + 17), mm(footerYMm + 0.8));
-  ctx.lineTo(mm(marginXMm + 62), mm(footerYMm + 0.8));
-  ctx.stroke();
-  if (data.bulan.trim()) {
-    ctx.fillText(
-      data.bulan.trim().toUpperCase(),
-      mm(marginXMm + 18),
-      mm(footerYMm)
-    );
-  }
-
-  ctx.fillText('TAHUN', mm(marginXMm), mm(footerYMm + 5));
-  ctx.fillText(':', mm(marginXMm + 14), mm(footerYMm + 5));
-  ctx.beginPath();
-  ctx.moveTo(mm(marginXMm + 17), mm(footerYMm + 5.8));
-  ctx.lineTo(mm(marginXMm + 62), mm(footerYMm + 5.8));
-  ctx.stroke();
-  if (data.tahun.trim()) {
-    ctx.fillText(data.tahun.trim(), mm(marginXMm + 18), mm(footerYMm + 5));
-  }
-
-  const pjCenterX = mm(marginXMm + 31);
-  ctx.textAlign = 'center';
-  ctx.fillText('PENANGGUNG JAWAB', pjCenterX, mm(footerYMm + 12));
-
-  if (data.penanggungJawabSignatureDataUrl) {
-    const sigImg = await loadRawImageElement(
-      data.penanggungJawabSignatureDataUrl
-    );
-    if (sigImg) {
-      const sigWMm = 24;
-      const sigHMm = sigWMm / (600 / 240);
-      ctx.drawImage(
-        sigImg,
-        pjCenterX - mm(sigWMm / 2),
-        mm(footerYMm + 13.5),
-        mm(sigWMm),
-        mm(sigHMm)
-      );
-    }
-  }
-
-  const pjNameYMm = footerYMm + 26.5;
-  ctx.font = `normal ${mm(2.7)}px Arial, sans-serif`;
-  ctx.fillText('(', pjCenterX - mm(24), mm(pjNameYMm));
-  ctx.fillText(')', pjCenterX + mm(24), mm(pjNameYMm));
-  ctx.beginPath();
-  ctx.moveTo(pjCenterX - mm(22), mm(pjNameYMm + 0.8));
-  ctx.lineTo(pjCenterX + mm(22), mm(pjNameYMm + 0.8));
-  ctx.stroke();
-  if (data.penanggungJawab.trim()) {
-    ctx.font = `bold ${mm(2.7)}px Arial, sans-serif`;
-    ctx.fillText(data.penanggungJawab.trim(), pjCenterX, mm(pjNameYMm));
-  }
-
-  // Kanan: CATATAN + 4 garis horizontal
-  const catLabelXMm = marginXMm + 76;
-  const catColonXMm = catLabelXMm + 19;
-  const catLineStartXMm = catColonXMm + 4;
-  const catLineEndXMm = pageWidthMm - marginXMm;
-  const noteLines = wrapSuhuCatatanLines(data.catatan, 112, 4);
-
-  ctx.textAlign = 'left';
-  ctx.font = `bold ${mm(2.7)}px Arial, sans-serif`;
-  ctx.fillText('CATATAN', mm(catLabelXMm), mm(footerYMm));
-  ctx.fillText(':', mm(catColonXMm), mm(footerYMm));
-
-  ctx.font = `normal ${mm(2.6)}px Arial, sans-serif`;
-  for (let i = 0; i < 4; i++) {
-    const lyMm = footerYMm + i * 5.2;
-    ctx.beginPath();
-    ctx.moveTo(mm(catLineStartXMm), mm(lyMm + 0.8));
-    ctx.lineTo(mm(catLineEndXMm), mm(lyMm + 0.8));
-    ctx.stroke();
-    if (noteLines[i]?.trim()) {
-      ctx.fillText(noteLines[i].trim(), mm(catLineStartXMm + 1), mm(lyMm));
-    }
-  }
-
-  const pngUrl = canvas.toDataURL('image/png');
-  return {
-    bytes: dataUrlToUint8Array(pngUrl),
-    width: W,
-    height: H,
-  };
-}
-
-export async function exportSuhuFormToWord(
-  data: SuhuFormData
-): Promise<string> {
-  const sheetImage = await renderSuhuSheetToPngBytes(data);
-  // A4 landscape printable image width ~ 1045px at 96dpi (~276mm)
-  const targetWidth = 1040;
-  const targetHeight = Math.round(
-    (targetWidth * sheetImage.height) / sheetImage.width
-  );
-
-  const doc = new Document({
-    sections: [
-      {
-        properties: {
-          page: {
-            size: {
-              width: 16838, // 297mm A4 Landscape width in twips
-              height: 11906, // 210mm A4 Landscape height in twips
-              orientation: PageOrientation.LANDSCAPE,
-            },
-            margin: {
-              top: 280,
-              right: 280,
-              bottom: 240,
-              left: 280,
-            },
-          },
-        },
-        children: [
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            children: [
-              new ImageRun({
-                data: sheetImage.bytes,
-                transformation: {
-                  width: targetWidth,
-                  height: targetHeight,
-                },
-                type: 'png',
-              }),
-            ],
-          }),
-        ],
-      },
-    ],
-  });
-
-  const blob = await Packer.toBlob(doc);
-  const filename = buildSuhuWordFilename(data);
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-  return filename;
-}
-
-export function buildBscWordFilename(data: BscFormData): string {
-  const parts = ['Pemantauan_Tekanan_BSC'];
-  const ruangPart = sanitizeFilenamePart(data.ruang);
-  const bulanPart = sanitizeFilenamePart(data.bulan);
-  const tahunPart = sanitizeFilenamePart(data.tahun);
-  if (ruangPart) parts.push(ruangPart);
-  if (bulanPart) parts.push(bulanPart);
-  if (tahunPart) parts.push(tahunPart);
-  return `${parts.join('_')}.docx`;
-}
-
-async function renderBscSheetToPngBytes(data: BscFormData): Promise<{
-  bytes: Uint8Array;
-  width: number;
-  height: number;
-}> {
-  const scale = 8; // ~2376 x 1680 px
-  const pageWidthMm = 297;
-  const pageHeightMm = 210;
-  const W = Math.round(pageWidthMm * scale);
-  const H = Math.round(pageHeightMm * scale);
-  const mm = (v: number) => v * scale;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Canvas 2D context tidak tersedia.');
-  }
-
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, W, H);
-
-  const marginXMm = 7;
-  const contentWMm = pageWidthMm - marginXMm * 2;
-
-  // 1. Kop Surat & Judul
-  const kopLogos = await loadBscKopLogos();
-  if (kopLogos) {
-    const shieldImg = await loadRawImageElement(kopLogos.shieldDataUrl);
-    if (shieldImg) {
-      const shieldHMm = 12.2;
-      const shieldWMm =
-        (shieldHMm * kopLogos.shieldWidth) / kopLogos.shieldHeight;
-      ctx.drawImage(
-        shieldImg,
-        mm(marginXMm),
-        mm(4.5),
-        mm(shieldWMm),
-        mm(shieldHMm)
-      );
-    }
-    const rsbaImg = await loadRawImageElement(kopLogos.rsbaDataUrl);
-    if (rsbaImg) {
-      const rsbaHMm = 11.5;
-      const rsbaWMm = (rsbaHMm * kopLogos.rsbaWidth) / kopLogos.rsbaHeight;
-      ctx.drawImage(
-        rsbaImg,
-        mm(marginXMm + 86),
-        mm(4.8),
-        mm(rsbaWMm),
-        mm(rsbaHMm)
-      );
-    }
-  }
-
-  const kopCenterX = mm(marginXMm + 49);
-  ctx.fillStyle = '#0f172a';
-  ctx.textAlign = 'center';
-  ctx.font = `bold ${mm(2.5)}px Arial, sans-serif`;
-  ctx.fillText('PEMERINTAH KABUPATEN PURWAKARTA', kopCenterX, mm(7));
-  ctx.font = `bold ${mm(3)}px Arial, sans-serif`;
-  ctx.fillText('RSUD " BAYU ASIH "', kopCenterX, mm(10.2));
-  ctx.font = `normal ${mm(2.3)}px Arial, sans-serif`;
-  ctx.fillText('Telepon : (0264) 200100', kopCenterX, mm(13));
-  ctx.font = `bold ${mm(2.45)}px Arial, sans-serif`;
-  ctx.fillText('PURWAKARTA 41115', kopCenterX, mm(15.8));
-  ctx.font = `normal ${mm(2.2)}px Arial, sans-serif`;
-  ctx.fillText(
-    'Laman www.rsba.or.id, Pos-el rsud.bayuasih@gmail.com',
-    kopCenterX,
-    mm(18.4)
-  );
-
-  ctx.textAlign = 'right';
-  ctx.font = `bold ${mm(4.2)}px Arial, sans-serif`;
-  ctx.fillText(
-    'PEMANTAUAN TEKANAN UDARA BSC',
-    mm(pageWidthMm - marginXMm),
-    mm(9.5)
-  );
-
-  // 2. Baris Identitas: RUANG, BULAN, TAHUN
-  const metaYMm = 23.2;
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = Math.max(1, mm(0.2));
-  ctx.textAlign = 'left';
-  ctx.font = `bold ${mm(2.7)}px Arial, sans-serif`;
-
-  ctx.fillText('RUANG', mm(marginXMm), mm(metaYMm));
-  ctx.fillText(':', mm(marginXMm + 12), mm(metaYMm));
-  ctx.beginPath();
-  ctx.moveTo(mm(marginXMm + 15), mm(metaYMm + 0.7));
-  ctx.lineTo(mm(marginXMm + 60), mm(metaYMm + 0.7));
-  ctx.stroke();
-  if (data.ruang.trim()) {
-    ctx.fillText(
-      data.ruang.trim().toUpperCase(),
-      mm(marginXMm + 16),
-      mm(metaYMm)
-    );
-  }
-
-  const bulanXMm = pageWidthMm - marginXMm - 75;
-  ctx.fillText('BULAN', mm(bulanXMm), mm(metaYMm));
-  ctx.fillText(':', mm(bulanXMm + 12), mm(metaYMm));
-  ctx.beginPath();
-  ctx.moveTo(mm(bulanXMm + 15), mm(metaYMm + 0.7));
-  ctx.lineTo(mm(bulanXMm + 43), mm(metaYMm + 0.7));
-  ctx.stroke();
-  if (data.bulan.trim()) {
-    ctx.textAlign = 'center';
-    ctx.fillText(
-      data.bulan.trim().toUpperCase(),
-      mm(bulanXMm + 29),
-      mm(metaYMm)
-    );
-  }
-
-  const tahunXMm = pageWidthMm - marginXMm - 28;
-  ctx.textAlign = 'left';
-  ctx.fillText('TAHUN', mm(tahunXMm), mm(metaYMm));
-  ctx.fillText(':', mm(tahunXMm + 11), mm(metaYMm));
-  ctx.beginPath();
-  ctx.moveTo(mm(tahunXMm + 14), mm(metaYMm + 0.7));
-  ctx.lineTo(mm(pageWidthMm - marginXMm), mm(metaYMm + 0.7));
-  ctx.stroke();
-  if (data.tahun.trim()) {
-    ctx.textAlign = 'center';
-    ctx.fillText(
-      data.tahun.trim(),
-      mm((tahunXMm + 14 + pageWidthMm - marginXMm) / 2),
-      mm(metaYMm)
-    );
-  }
-
-  // 3. Tabel Grafik (Shift Pagi = 31 Kolom)
-  const tableStartYMm = 25.5;
-  const labelColWMm = 11.5;
-  const gridWMm = contentWMm - labelColWMm;
-  const shiftsPerDay = BSC_SHIFTS.length;
-  const totalCols = BSC_DAYS.length * shiftsPerDay;
-  const dayColWMm = gridWMm / 31;
-  const shiftColWMm = dayColWMm / shiftsPerDay;
-
-  const dayHeaderHMm = 4.2;
-  const psmHeaderHMm = 3.8;
-  const subHeaderHMm = 4.6;
-  const subRowHMm = 3.2;
-  const bandHMm = subRowHMm * 2;
-  const spacerHMm = 3.0;
-  const inisialHMm = 5.4;
-  const parafHMm = 5.4;
-
-  const drawBox = (
-    xMm: number,
-    yMm: number,
-    wMm: number,
-    hMm: number,
-    fillColor?: string
-  ) => {
-    if (fillColor) {
-      ctx.fillStyle = fillColor;
-      ctx.fillRect(mm(xMm), mm(yMm), mm(wMm), mm(hMm));
-    }
-    ctx.strokeRect(mm(xMm), mm(yMm), mm(wMm), mm(hMm));
-  };
-
-  drawBox(marginXMm, tableStartYMm, labelColWMm, dayHeaderHMm + psmHeaderHMm);
-  ctx.fillStyle = '#0f172a';
-  ctx.textAlign = 'center';
-  ctx.font = `bold ${mm(2.5)}px Arial, sans-serif`;
-  ctx.fillText(
-    'Tanggal',
-    mm(marginXMm + labelColWMm / 2),
-    mm(tableStartYMm + 5)
-  );
-
-  BSC_DAYS.forEach((day, dIdx) => {
-    const dx = marginXMm + labelColWMm + dIdx * dayColWMm;
-    drawBox(dx, tableStartYMm, dayColWMm, dayHeaderHMm);
-    ctx.fillStyle = '#0f172a';
-    ctx.font = `bold ${mm(2.4)}px Arial, sans-serif`;
-    ctx.fillText(
-      String(day),
-      mm(dx + dayColWMm / 2),
-      mm(tableStartYMm + 3)
-    );
-
-    BSC_SHIFTS.forEach((shift, sIdx) => {
-      const sx = dx + sIdx * shiftColWMm;
-      drawBox(sx, tableStartYMm + dayHeaderHMm, shiftColWMm, psmHeaderHMm);
-      ctx.fillStyle = '#0f172a';
-      ctx.font = `bold ${mm(2.2)}px Arial, sans-serif`;
-      ctx.fillText(
-        shift,
-        mm(sx + shiftColWMm / 2),
-        mm(tableStartYMm + dayHeaderHMm + 2.7)
-      );
-    });
-  });
-
-  const subHeaderYMm = tableStartYMm + dayHeaderHMm + psmHeaderHMm;
-  drawBox(marginXMm, subHeaderYMm, labelColWMm, subHeaderHMm);
-  drawBox(marginXMm + labelColWMm, subHeaderYMm, gridWMm, subHeaderHMm);
-  ctx.fillStyle = '#0f172a';
-  ctx.textAlign = 'left';
-  ctx.font = `bold ${mm(2.7)}px Arial, sans-serif`;
-  ctx.fillText(
-    'Tekanan (Pa)',
-    mm(marginXMm + labelColWMm + 1.5),
-    mm(subHeaderYMm + 3.3)
-  );
-
-  const gridTopYMm = subHeaderYMm + subHeaderHMm;
-  BSC_PRESSURE_BANDS.forEach((band, bIdx) => {
-    const by = gridTopYMm + bIdx * bandHMm;
-    drawBox(marginXMm, by, labelColWMm, bandHMm, '#ffffff');
-    ctx.fillStyle = '#0f172a';
-    ctx.textAlign = 'center';
-    ctx.font = `bold ${mm(2.5)}px Arial, sans-serif`;
-    ctx.fillText(
-      band.label,
-      mm(marginXMm + labelColWMm / 2),
-      mm(by + bandHMm / 2 + 1)
-    );
-
-    for (let subIdx = 0; subIdx < 2; subIdx++) {
-      const ry = by + subIdx * subRowHMm;
-      if (band.outOfRange) {
-        ctx.fillStyle = '#bfbfbf';
-        ctx.fillRect(
-          mm(marginXMm + labelColWMm),
-          mm(ry),
-          mm(gridWMm),
-          mm(subRowHMm)
-        );
-      }
-      for (let col = 0; col < totalCols; col++) {
-        const cx = marginXMm + labelColWMm + col * shiftColWMm;
-        ctx.strokeRect(mm(cx), mm(ry), mm(shiftColWMm), mm(subRowHMm));
-      }
-    }
-  });
-
-  const totalGridHMm = BSC_PRESSURE_BANDS.length * bandHMm;
-  const pts: { cx: number; cy: number; out: boolean }[] = [];
-  BSC_DAYS.forEach((day, dIdx) => {
-    const rec = data.entries[String(day)];
-    if (!rec) return;
-    BSC_SHIFTS.forEach((shift, sIdx) => {
-      const val = parseNumericValue(rec[shift]?.pressure ?? '');
-      if (val === null) return;
-      const col = dIdx * shiftsPerDay + sIdx;
-      const cx = mm(marginXMm + labelColWMm + (col + 0.5) * shiftColWMm);
-      const yPct = getBscPressureYPct(val);
-      const cy = mm(gridTopYMm + (yPct / 100) * totalGridHMm);
-      pts.push({ cx, cy, out: isBscPressureOutOfRange(val) });
-    });
-  });
-
-  if (data.connectDots && pts.length > 1) {
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = mm(0.45);
-    ctx.beginPath();
-    pts.forEach((p, idx) => {
-      if (idx === 0) ctx.moveTo(p.cx, p.cy);
-      else ctx.lineTo(p.cx, p.cy);
-    });
-    ctx.stroke();
-    ctx.lineWidth = Math.max(1, mm(0.2));
-  }
-
-  for (const pt of pts) {
-    ctx.beginPath();
-    ctx.arc(pt.cx, pt.cy, mm(1.1), 0, Math.PI * 2);
-    ctx.fillStyle = pt.out ? '#be123c' : '#0f172a';
-    ctx.fill();
-  }
-
-  // Spacer row
-  const spacerYMm = gridTopYMm + totalGridHMm;
-  drawBox(marginXMm, spacerYMm, contentWMm, spacerHMm);
-
-  // Inisial & Paraf
-  const iniTopYMm = spacerYMm + spacerHMm;
-  const parafTopYMm = iniTopYMm + inisialHMm;
-  drawBox(marginXMm, iniTopYMm, labelColWMm, inisialHMm);
-  drawBox(marginXMm, parafTopYMm, labelColWMm, parafHMm);
-  ctx.fillStyle = '#0f172a';
-  ctx.textAlign = 'center';
-  ctx.font = `bold ${mm(2.5)}px Arial, sans-serif`;
-  ctx.fillText('Inisial', mm(marginXMm + labelColWMm / 2), mm(iniTopYMm + 3.6));
-  ctx.fillText('Paraf', mm(marginXMm + labelColWMm / 2), mm(parafTopYMm + 3.6));
-
-  BSC_DAYS.forEach((day, dIdx) => {
-    const rec = data.entries[String(day)];
-    BSC_SHIFTS.forEach((shift, sIdx) => {
-      const col = dIdx * shiftsPerDay + sIdx;
-      const cx = marginXMm + labelColWMm + col * shiftColWMm;
-      drawBox(cx, iniTopYMm, shiftColWMm, inisialHMm);
-      drawBox(cx, parafTopYMm, shiftColWMm, parafHMm);
-
-      const entry = rec?.[shift];
-      if (entry?.inisial?.trim()) {
-        ctx.fillStyle = '#0f172a';
-        ctx.font = `bold ${mm(2.3)}px Arial, sans-serif`;
-        ctx.fillText(
-          entry.inisial.trim(),
-          mm(cx + shiftColWMm / 2),
-          mm(iniTopYMm + 3.6)
-        );
-      }
-      if (entry?.paraf?.trim()) {
-        ctx.fillStyle = '#0f172a';
-        ctx.font = `normal ${mm(2.5)}px Arial, sans-serif`;
-        ctx.fillText(
-          entry.paraf.trim(),
-          mm(cx + shiftColWMm / 2),
-          mm(parafTopYMm + 3.7)
-        );
-      }
-    });
-  });
-
-  // 4. Footer: Keterangan Box, CATATAN 4 lines, Penanggung Jawab
-  const footerYMm = parafTopYMm + parafHMm + 5;
-  const ketWMm = 55;
-  const ketHMm = Math.max(15, 8.5 + BSC_SHIFTS.length * 4.5);
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = Math.max(1, mm(0.28));
-  ctx.strokeRect(mm(marginXMm), mm(footerYMm), mm(ketWMm), mm(ketHMm));
-
-  ctx.fillStyle = '#0f172a';
-  ctx.textAlign = 'left';
-  ctx.font = `bold ${mm(2.7)}px Arial, sans-serif`;
-  ctx.fillText('Keterangan :', mm(marginXMm + 2.5), mm(footerYMm + 4.8));
-  BSC_SHIFTS.forEach((shiftKey, idx) => {
-    const meta = BSC_SHIFT_META[shiftKey];
-    const lyMm = footerYMm + 9.6 + idx * 4.4;
-    ctx.font = `bold ${mm(2.6)}px Arial, sans-serif`;
-    ctx.fillText(shiftKey, mm(marginXMm + 2.5), mm(lyMm));
-    ctx.font = `normal ${mm(2.6)}px Arial, sans-serif`;
-    ctx.fillText(
-      `: ${meta.keteranganLabel} ( ${meta.timeRange} )`,
-      mm(marginXMm + 6.5),
-      mm(lyMm)
-    );
-  });
-
-  // CATATAN 4 lines
-  const catLabelXMm = marginXMm + ketWMm + 14;
-  const catColonXMm = catLabelXMm + 16;
-  const catLineStartXMm = catColonXMm + 3.5;
-  const catLineEndXMm = pageWidthMm - marginXMm - 66;
-  const noteLines = wrapSuhuCatatanLines(data.catatan, 95, 4);
-
-  ctx.textAlign = 'left';
-  ctx.font = `bold ${mm(2.7)}px Arial, sans-serif`;
-  ctx.fillText('CATATAN', mm(catLabelXMm), mm(footerYMm + 3.5));
-  ctx.fillText(':', mm(catColonXMm), mm(footerYMm + 3.5));
-
-  ctx.lineWidth = Math.max(1, mm(0.22));
-  ctx.font = `normal ${mm(2.6)}px Arial, sans-serif`;
-  for (let i = 0; i < 4; i++) {
-    const lyMm = footerYMm + 3.5 + i * 5.2;
-    ctx.beginPath();
-    ctx.moveTo(mm(catLineStartXMm), mm(lyMm + 0.8));
-    ctx.lineTo(mm(catLineEndXMm), mm(lyMm + 0.8));
-    ctx.stroke();
-    if (noteLines[i]?.trim()) {
-      ctx.fillText(noteLines[i].trim(), mm(catLineStartXMm + 1), mm(lyMm));
-    }
-  }
-
-  // Kanan: Purwakarta + Penanggung Jawab
-  const pjCenterX = mm(pageWidthMm - marginXMm - 30);
-  const tglText = data.tanggalSurat.trim();
-  const yrText = data.tahun.trim();
-  const signDateLine =
-    tglText && yrText
-      ? `Purwakarta, ${tglText} ${yrText}`
-      : tglText
-        ? `Purwakarta, ${tglText} 20......`
-        : yrText
-          ? `Purwakarta, ............................. ${yrText}`
-          : 'Purwakarta, ............................. 20......';
-
-  ctx.textAlign = 'center';
-  ctx.font = `normal ${mm(2.7)}px Arial, sans-serif`;
-  ctx.fillText(signDateLine, pjCenterX, mm(footerYMm + 3.5));
-  ctx.font = `bold ${mm(2.7)}px Arial, sans-serif`;
-  ctx.fillText('PENANGGUNG JAWAB', pjCenterX, mm(footerYMm + 7.8));
-
-  if (data.penanggungJawabSignatureDataUrl) {
-    const sigImg = await loadRawImageElement(
-      data.penanggungJawabSignatureDataUrl
-    );
-    if (sigImg) {
-      const sigWMm = 24;
-      const sigHMm = sigWMm / (600 / 240);
-      ctx.drawImage(
-        sigImg,
-        pjCenterX - mm(sigWMm / 2),
-        mm(footerYMm + 9.2),
-        mm(sigWMm),
-        mm(sigHMm)
-      );
-    }
-  }
-
-  const pjNameYMm = footerYMm + 21.5;
-  ctx.font = `normal ${mm(2.7)}px Arial, sans-serif`;
-  ctx.fillText('(', pjCenterX - mm(24), mm(pjNameYMm));
-  ctx.fillText(')', pjCenterX + mm(24), mm(pjNameYMm));
-  ctx.beginPath();
-  ctx.moveTo(pjCenterX - mm(22), mm(pjNameYMm + 0.8));
-  ctx.lineTo(pjCenterX + mm(22), mm(pjNameYMm + 0.8));
-  ctx.stroke();
-  if (data.penanggungJawab.trim()) {
-    ctx.font = `bold ${mm(2.7)}px Arial, sans-serif`;
-    ctx.fillText(data.penanggungJawab.trim(), pjCenterX, mm(pjNameYMm));
-  }
-
-  const pngUrl = canvas.toDataURL('image/png');
-  return {
-    bytes: dataUrlToUint8Array(pngUrl),
-    width: W,
-    height: H,
-  };
-}
-
-export async function exportBscFormToWord(data: BscFormData): Promise<string> {
-  const sheetImage = await renderBscSheetToPngBytes(data);
-  const targetWidth = 1040;
-  const targetHeight = Math.round(
-    (targetWidth * sheetImage.height) / sheetImage.width
-  );
-
-  const doc = new Document({
-    sections: [
-      {
-        properties: {
-          page: {
-            size: {
-              width: 16838,
-              height: 11906,
-              orientation: PageOrientation.LANDSCAPE,
-            },
-            margin: {
-              top: 280,
-              right: 280,
-              bottom: 240,
-              left: 280,
-            },
-          },
-        },
-        children: [
-          new Paragraph({
-            alignment: AlignmentType.CENTER,
-            children: [
-              new ImageRun({
-                data: sheetImage.bytes,
-                transformation: {
-                  width: targetWidth,
-                  height: targetHeight,
-                },
-                type: 'png',
-              }),
-            ],
-          }),
-        ],
-      },
-    ],
-  });
-
-  const blob = await Packer.toBlob(doc);
-  const filename = buildBscWordFilename(data);
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;

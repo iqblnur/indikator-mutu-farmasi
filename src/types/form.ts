@@ -51,8 +51,6 @@ export type ActiveFormTab =
   | 'ruangan'
   | 'farmasi'
   | 'supervisi'
-  | 'suhu'
-  | 'bsc'
   | 'kunci'
   | 'maintenance'
   | 'rkk'
@@ -203,72 +201,49 @@ export interface SupervisiSavedRecord {
   snapshot: SupervisiFormData;
 }
 
-export type SuhuShiftKey = 'P' | 'S' | 'M';
-
-export interface SuhuShiftEntry {
-  temp: string;
-  humidity: string;
-  inisial: string;
-  paraf: string;
-  catatan?: string;
-}
-
-export type SuhuDayRecord = Record<SuhuShiftKey, SuhuShiftEntry>;
-
-export interface SuhuFormData {
-  namaRuangan: string;
-  bulan: string;
-  tahun: string;
-  entries: Record<string, SuhuDayRecord>;
-  catatan: string;
-  penanggungJawab: string;
-  penanggungJawabStrokes: SignatureStroke[];
-  penanggungJawabSignatureDataUrl: string;
-  connectDots: boolean;
-}
-
-export interface SuhuSavedRecord {
+export interface RoomSavedRecord {
   id: string;
   savedAt: string;
-  namaRuangan: string;
-  bulan: string;
-  tahun: string;
-  filledCount: number;
-  snapshot: SuhuFormData;
+  title: string;
+  subtitle: string;
+  dateRange: string;
+  summaryRooms: string;
+  rowCount: number;
+  photoCount: number;
+  snapshot: {
+    rows: FindingRow[];
+    meta: DocumentMeta;
+  };
 }
 
-export type BscShiftKey = 'P' | 'S' | 'M';
-
-export interface BscShiftEntry {
-  pressure: string;
-  inisial: string;
-  paraf: string;
-  catatan?: string;
-}
-
-export type BscDayRecord = Record<BscShiftKey, BscShiftEntry>;
-
-export interface BscFormData {
-  ruang: string;
-  bulan: string;
-  tahun: string;
-  tanggalSurat: string;
-  entries: Record<string, BscDayRecord>;
-  catatan: string;
-  penanggungJawab: string;
-  penanggungJawabStrokes: SignatureStroke[];
-  penanggungJawabSignatureDataUrl: string;
-  connectDots: boolean;
-}
-
-export interface BscSavedRecord {
+export interface PharmacySavedRecord {
   id: string;
   savedAt: string;
-  ruang: string;
-  bulan: string;
-  tahun: string;
-  filledCount: number;
-  snapshot: BscFormData;
+  title: string;
+  letterDate: string;
+  dateRange: string;
+  summaryUnits: string;
+  rowCount: number;
+  photoCount: number;
+  snapshot: {
+    rows: PharmacyFindingRow[];
+    meta: PharmacyLetterMeta;
+  };
+}
+
+export interface MaintenanceSavedRecord {
+  id: string;
+  savedAt: string;
+  title: string;
+  dateRange: string;
+  summaryUnits: string;
+  picName: string;
+  rowCount: number;
+  photoCount: number;
+  snapshot: {
+    rows: MaintenanceRow[];
+    meta: MaintenanceMeta;
+  };
 }
 
 export type KunciHandoverKey = 'pagi_siang' | 'siang_malam' | 'malam_pagi';

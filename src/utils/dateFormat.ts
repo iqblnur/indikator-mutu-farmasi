@@ -71,3 +71,40 @@ export function formatIndonesianDate(
   }
   return `${day} ${MONTHS_FULL[monthIndex]} ${year}`;
 }
+
+export const INDONESIAN_MONTHS = [
+  'JANUARI',
+  'FEBRUARI',
+  'MARET',
+  'APRIL',
+  'MEI',
+  'JUNI',
+  'JULI',
+  'AGUSTUS',
+  'SEPTEMBER',
+  'OKTOBER',
+  'NOVEMBER',
+  'DESEMBER',
+];
+
+export function getIndonesianMonthIndex(bulan: string): number {
+  const normalized = bulan.trim().toUpperCase();
+  return INDONESIAN_MONTHS.indexOf(normalized);
+}
+
+export function getDaysInMonth(year: number, monthIndex: number): number {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+export function formatSavedTimestamp(isoString: string): string {
+  if (!isoString) return '-';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return isoString;
+  const day = String(d.getDate()).padStart(2, '0');
+  const month = MONTHS_SHORT[d.getMonth()] ?? '';
+  const year = d.getFullYear();
+  const hours = String(d.getHours()).padStart(2, '0');
+  const minutes = String(d.getMinutes()).padStart(2, '0');
+  return `${day} ${month} ${year}, ${hours}.${minutes}`;
+}
+

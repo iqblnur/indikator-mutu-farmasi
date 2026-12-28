@@ -9,8 +9,14 @@ import {
   Settings2,
   Trash2,
 } from 'lucide-react';
-import { DateFormatOption, DocumentMeta, FindingRow } from '../types/form';
+import {
+  DateFormatOption,
+  DocumentMeta,
+  FindingRow,
+  RoomSavedRecord,
+} from '../types/form';
 import { formatIndonesianDate } from '../utils/dateFormat';
+import { RekapArchiveBar } from './RekapArchiveBar';
 import { RowPhotoUploader } from './RowPhotoUploader';
 import { SignaturePad } from './SignaturePad';
 
@@ -18,6 +24,8 @@ interface FormEditorProps {
   rows: FindingRow[];
   meta: DocumentMeta;
   activeRowId: string | null;
+  savedRecords: RoomSavedRecord[];
+  saveNotice: string | null;
   onSelectRow: (id: string) => void;
   onUpdateMeta: (partial: Partial<DocumentMeta>) => void;
   onAddRow: () => void;
@@ -26,6 +34,11 @@ interface FormEditorProps {
   onDuplicateRow: (id: string) => void;
   onMoveRow: (index: number, direction: 'up' | 'down') => void;
   onCopySignatureFromPrevious: (index: number) => void;
+  onSaveRecord: () => void;
+  onLoadSavedRecord: (id: string, andPrint?: boolean) => void;
+  onDeleteSavedRecord: (id: string) => void;
+  onClearAllSaved: () => void;
+  onPrint: () => void;
 }
 
 const HOSPITAL_ROOM_SUGGESTIONS = [
@@ -55,6 +68,8 @@ export function FormEditor({
   rows,
   meta,
   activeRowId,
+  savedRecords,
+  saveNotice,
   onSelectRow,
   onUpdateMeta,
   onAddRow,
@@ -63,11 +78,41 @@ export function FormEditor({
   onDuplicateRow,
   onMoveRow,
   onCopySignatureFromPrevious,
+  onSaveRecord,
+  onLoadSavedRecord,
+  onDeleteSavedRecord,
+  onClearAllSaved,
+  onPrint,
 }: FormEditorProps) {
   const [showDocSettings, setShowDocSettings] = useState(false);
 
+  const totalPhotos = rows.reduce((sum, r) => sum + (r.photos?.length ?? 0), 0);
+
   return (
     <div className="space-y-5 pb-10">
+      <RekapArchiveBar
+        sectionLabel="Rekapan Penyimpanan Temuan Ruangan"
+        modalTitle="Rekapan Temuan Ruangan"
+        modalDescription="Pilih rekapan yang pernah disimpan untuk dimuat kembali ke formulir atau langsung dicetak."
+        emptyLabel="Belum ada rekapan Temuan Ruangan yang disimpan."
+        searchPlaceholder="Cari judul, nama ruangan, atau tanggal temuan..."
+        statusSummary={`${rows.length} baris temuan · ${totalPhotos} foto dokumentasi pada lembar aktif`}
+        items={savedRecords.map((rec) => ({
+          id: rec.id,
+          title: rec.title,
+          subtitleLine: rec.summaryRooms,
+          metaLine: `Tanggal: ${rec.dateRange} · ${rec.rowCount} baris · ${rec.photoCount} foto`,
+          savedAt: rec.savedAt,
+          searchText: `${rec.subtitle} ${rec.dateRange} ${rec.summaryRooms}`,
+        }))}
+        saveNotice={saveNotice}
+        onSave={onSaveRecord}
+        onLoad={onLoadSavedRecord}
+        onDelete={onDeleteSavedRecord}
+        onClearAll={onClearAllSaved}
+        onPrint={onPrint}
+      />
+
       {/* Pengaturan Kop & Judul Dokumen */}
       <section className="bg-white rounded-xl border border-slate-200 overflow-hidden">
         <button

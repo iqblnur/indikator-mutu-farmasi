@@ -262,12 +262,6 @@ function DelegasiFormContent({
                 </span>
                 <span className="shrink-0 text-[14px] leading-tight">)</span>
               </div>
-              <div className="flex items-end gap-1 mt-0.5 text-left">
-                <span className="shrink-0">NIP :</span>
-                <span className="flex-1 border-b border-slate-900 pb-[1px] tabular-nums break-all">
-                  {data.penerimaNip.trim() || '\u00A0'}
-                </span>
-              </div>
             </div>
           </div>
 
@@ -305,12 +299,6 @@ function DelegasiFormContent({
                   {data.pemberiNama.trim() || '\u00A0'}
                 </span>
                 <span className="shrink-0 text-[14px] leading-tight">)</span>
-              </div>
-              <div className="flex items-end gap-1 mt-0.5 text-left">
-                <span className="shrink-0">NIP:</span>
-                <span className="flex-1 border-b border-slate-900 pb-[1px] tabular-nums break-all">
-                  {data.pemberiNip.trim() || '\u00A0'}
-                </span>
               </div>
             </div>
           </div>
@@ -493,7 +481,18 @@ function DelegasiFormContent({
             <p className={compact ? 'mt-2' : 'mt-3'}>Kepala Instalasi Farmasi</p>
             <p className="leading-tight">RSUD Bayu Asih Kabupaten Purwakarta</p>
 
-            <div className={`${sigBoxHeight} flex items-center justify-center my-0.5`} />
+            <div className={`${sigBoxHeight} flex items-center justify-center my-0.5`}>
+              {data.mengetahuiSignatureDataUrl ? (
+                <img
+                  src={data.mengetahuiSignatureDataUrl}
+                  alt="Tanda tangan Kepala Instalasi Farmasi"
+                  referrerPolicy="no-referrer"
+                  className={`${
+                    compact ? 'max-h-[34px] max-w-[100px]' : 'max-h-[52px] max-w-[150px]'
+                  } object-contain select-none`}
+                />
+              ) : null}
+            </div>
 
             <div className={`inline-block ${sigLineWidth}`}>
               <div className="flex items-end justify-between">
