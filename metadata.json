@@ -1,0 +1,8 @@
+{
+  "name": "Formulir Temuan Ruangan - RSUD Bayu Asih",
+  "description": "Aplikasi pengisian formulir temuan ruangan dengan tanggal, nama ruangan, temuan, tanda tangan paraf multi-garis, dan pratinjau langsung berkop surat RSUD Bayu Asih.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
